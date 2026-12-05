@@ -26,3 +26,7 @@ npm run build
 npx cap sync ios
 ```
 Then in Xcode: ⇧⌘K (Clean) → ▶ (Run).
+
+## Workflow preferences
+- Work through tasks one at a time, sequentially. Never run multiple parallel threads/subagents on this project — the owner wants usage limits conserved.
+- Ask before any force-push or permanent deletion.
