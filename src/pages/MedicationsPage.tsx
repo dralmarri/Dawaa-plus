@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { Pill, Pencil, Trash2, CalendarClock, X, Share2, Loader2 } from "lucide-react";
+import { Pill, Pencil, Trash2, CalendarClock, X, Share2, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { parseISO, addDays, addMonths, addWeeks, format, differenceInDays } from "date-fns";
@@ -10,6 +10,7 @@ import { store } from "@/lib/store";
 import { cancelMedicationNotifications, rescheduleAllNotifications } from "@/lib/notifications";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
+import RefillDialog from "@/components/RefillDialog";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -31,6 +32,7 @@ const MedicationsPage = () => {
   const [medications, setMedications] = useState<Medication[]>(store.getMedications());
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailMed, setDetailMed] = useState<Medication | null>(null);
+  const [refillOpen, setRefillOpen] = useState(false);
 
   const formMap: Record<string, string> = {
     Pills: t.pills, Capsules: t.capsules, Liquid: t.liquid, Injection: t.injection,
@@ -125,6 +127,15 @@ const MedicationsPage = () => {
         />
       ) : (
         <div className="px-4 space-y-3 mt-4">
+          {medications.some((m) => m.isChronic) && (
+            <button
+              onClick={() => setRefillOpen(true)}
+              className="w-full rounded-2xl border-2 border-dashed border-primary/50 bg-primary/5 py-3.5 px-4 flex items-center justify-center gap-2 text-primary font-bold text-base hover:bg-primary/10 transition-colors"
+            >
+              <RefreshCw className="w-5 h-5" />
+              {isRTL ? "تجديد الوصفة للأدوية المزمنة" : "Refill chronic medications"}
+            </button>
+          )}
           {medications.map((med) => (
             <div
               key={med.id}
@@ -333,6 +344,14 @@ const MedicationsPage = () => {
         </div>,
         document.body
       )}
+
+      <RefillDialog
+        open={refillOpen}
+        onClose={() => setRefillOpen(false)}
+        onDone={(meds) => setMedications(meds)}
+        isRTL={isRTL}
+        formMap={formMap}
+      />
 
       <AlertDialog open={!!deleteId} onOpenChange={(open) => { if (!open) setDeleteId(null); }}>
         <AlertDialogContent>
