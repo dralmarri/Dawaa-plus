@@ -399,11 +399,12 @@ export async function scheduleMedicationNotifications() {
     const timesPerDay = med.times.length || 1;
     let twoMonthSupply: number;
     switch (med.frequency) {
-      case 'weekly': twoMonthSupply = timesPerDay * 8; break;
-      case 'every_two_weeks': twoMonthSupply = timesPerDay * 4; break;
-      case 'monthly': twoMonthSupply = timesPerDay * 2; break;
+      case 'Every week': twoMonthSupply = timesPerDay * 8; break;
+      case 'Every 2 weeks': twoMonthSupply = timesPerDay * 4; break;
+      case 'Every month': twoMonthSupply = timesPerDay * 2; break;
       default: twoMonthSupply = timesPerDay * 60; break;
     }
+    twoMonthSupply *= med.dosage > 0 ? med.dosage : 1;
     return med.stock > 0 && (med.stock / twoMonthSupply) <= 0.2;
   });
 

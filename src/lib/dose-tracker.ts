@@ -1,7 +1,12 @@
 import { store } from './store';
 import { format, differenceInDays, differenceInMonths, parseISO, addDays } from 'date-fns';
 import { cancelDoseNotification, rescheduleAllNotifications } from './notifications';
-import type { DoseRecord } from '@/types';
+import type { DoseRecord, Medication } from '@/types';
+
+/** Units used by one dose (e.g. 2 pills). Falls back to 1 for missing/invalid dosage. */
+export function doseUnits(med: Medication): number {
+  return med.dosage > 0 ? med.dosage : 1;
+}
 
 /**
  * Check if a medication is scheduled for today based on its frequency and startDate.
@@ -172,10 +177,11 @@ export async function markDoseTaken(recordId: string): Promise<{ lowStockMed?: {
     if (wasNotTaken) {
       const med = store.getMedications().find(m => m.id === record.medicationId);
       if (med && med.stock > 0) {
-        med.stock -= 1;
+        const units = doseUnits(med);
+        med.stock = Math.max(0, +(med.stock - units).toFixed(2));
         await store.saveMedication(med);
 
-        const initial = med.initialStock || med.stock + 1;
+        const initial = med.initialStock || med.stock + units;
         const percent = Math.round((med.stock / initial) * 100);
         if (percent <= 20) {
           lowStockMed = { name: med.name, stock: med.stock, percent };
@@ -200,7 +206,7 @@ export async function markDoseMissed(recordId: string) {
     if (wasTaken) {
       const med = store.getMedications().find(m => m.id === record.medicationId);
       if (med) {
-        med.stock += 1;
+        med.stock = +(med.stock + doseUnits(med)).toFixed(2);
         await store.saveMedication(med);
       }
     }
@@ -223,7 +229,7 @@ export async function undoDose(recordId: string): Promise<void> {
   if (wasTaken) {
     const med = store.getMedications().find(m => m.id === record.medicationId);
     if (med) {
-      med.stock += 1;
+      med.stock = +(med.stock + doseUnits(med)).toFixed(2);
       await store.saveMedication(med);
     }
   }

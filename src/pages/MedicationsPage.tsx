@@ -174,6 +174,7 @@ const MedicationsPage = () => {
                           case "Every month": twoMonthSupply = dosesPerCycle * 2; break;
                           default: twoMonthSupply = dosesPerCycle * 60; break;
                         }
+                        twoMonthSupply *= med.dosage > 0 ? med.dosage : 1;
                         const percent = twoMonthSupply > 0 ? Math.min(med.stock / twoMonthSupply, 1) : 1;
                         const pct100 = Math.round(percent * 100);
                         const colorClass = percent <= 0.2 ? "text-destructive" : percent <= 0.5 ? "text-warning" : "text-success";
