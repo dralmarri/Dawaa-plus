@@ -128,7 +128,7 @@ const AddMedicationPage = () => {
 
   const { t, isRTL } = useLanguage();
   const [step, setStep] = useState(1);
-  const totalSteps = 4;
+  const totalSteps = 3;
 
   const [name, setName] = useState("");
   const [form, setForm] = useState<Medication["form"]>("Pills");
@@ -211,7 +211,7 @@ const AddMedicationPage = () => {
   const mealOptions = Object.keys(mealMap);
   const mealLabels = Object.values(mealMap);
 
-  const stepLabels = [t.basicInfo, t.frequency, t.stock, t.confirm];
+  const stepLabels = [t.basicInfo, t.frequency, t.confirm];
 
   const isNonDaily = ["Every week", "Every 2 weeks", "Every month"].includes(frequency);
 
@@ -339,6 +339,21 @@ const AddMedicationPage = () => {
                 />
                 <span className="text-sm text-muted-foreground px-3 py-2 bg-accent rounded-lg">{t.concentrationUnit}</span>
               </div>
+            </div>
+            <div>
+              <label className="text-base font-bold text-foreground block mb-2">{t.currentStock}</label>
+              <div className="flex items-center gap-3">
+                <input
+                  type="number"
+                  min={0}
+                  value={stock}
+                  onChange={(e) => setStock(Number(e.target.value))}
+                  onFocus={(e) => e.target.select()}
+                  className="flex-1 px-4 py-3 rounded-xl border border-border bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                />
+                <span className="text-sm text-muted-foreground px-3 py-2 bg-accent rounded-lg">{formsMap[form]}</span>
+              </div>
+              <p className="text-sm text-muted-foreground mt-2">{t.stockAlert}</p>
             </div>
             <MedicationImageUpload imageUrl={imageUrl} onChange={setImageUrl} />
             <div>
@@ -471,26 +486,6 @@ const AddMedicationPage = () => {
         )}
 
         {step === 3 && (
-          <div className="space-y-5">
-            <div>
-              <label className="text-base font-bold text-foreground block mb-2">{t.currentStock}</label>
-              <div className="flex items-center gap-3">
-                <input
-                  type="number"
-                  min={0}
-                  value={stock}
-                  onChange={(e) => setStock(Number(e.target.value))}
-                  onFocus={(e) => e.target.select()}
-                  className="flex-1 px-4 py-3 rounded-xl border border-border bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                />
-                <span className="text-sm text-muted-foreground px-3 py-2 bg-accent rounded-lg">{formsMap[form]}</span>
-              </div>
-              <p className="text-sm text-muted-foreground mt-2">{t.stockAlert}</p>
-            </div>
-          </div>
-        )}
-
-        {step === 4 && (
           <div>
             <h2 className="text-xl font-bold text-foreground text-center mb-6">{t.confirm}</h2>
             {imageUrl && (
