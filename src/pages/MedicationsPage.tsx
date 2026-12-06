@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { Pill, Pencil, Trash2, CalendarClock, X } from "lucide-react";
+import { Pill, Pencil, Trash2, CalendarClock, X, Share2, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 import { parseISO, addDays, addMonths, addWeeks, format, differenceInDays } from "date-fns";
 import { ar } from "date-fns/locale";
 import { store } from "@/lib/store";
@@ -49,6 +51,39 @@ const MedicationsPage = () => {
     return `${days} ${t.days}`;
   };
 
+  const [exporting, setExporting] = useState(false);
+  const handleShareList = async () => {
+    if (exporting || medications.length === 0) return;
+    setExporting(true);
+    try {
+      const settings = store.getSettings();
+      let name = settings.userName?.trim() || "";
+      if (!name) {
+        try {
+          const { data } = await supabase.auth.getUser();
+          const meta = (data.user?.user_metadata ?? {}) as Record<string, string | undefined>;
+          name = meta.full_name || meta.name || meta.display_name || "";
+        } catch { /* offline or guest */ }
+      }
+      const { exportMedicationList } = await import("@/lib/medicationListExport");
+      await exportMedicationList({
+        meds: medications,
+        settings,
+        patientName: name || (isRTL ? "غير محدد" : "Not specified"),
+        isRTL,
+        labels: { formMap, freqMap, mealMap, durationLabel, concentrationUnit: t.concentrationUnit },
+      });
+    } catch (e) {
+      const msg = String((e as Error)?.message || e).toLowerCase();
+      if (!msg.includes("cancel")) {
+        console.error("Medication list export failed", e);
+        toast.error(isRTL ? "تعذر إنشاء قائمة الأدوية" : "Could not create the medication list");
+      }
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const confirmDelete = async () => {
     if (!deleteId) return;
     const med = store.getMedications().find(m => m.id === deleteId);
@@ -63,7 +98,22 @@ const MedicationsPage = () => {
 
   return (
     <div className="pb-28 pt-header overflow-x-hidden">
-      <PageHeader title={t.medications} showBack onAdd={() => navigate("/medications/add")} />
+      <PageHeader
+        title={t.medications}
+        showBack
+        onAdd={() => navigate("/medications/add")}
+        actions={medications.length > 0 ? (
+          <button
+            onClick={handleShareList}
+            disabled={exporting}
+            aria-label={isRTL ? "مشاركة أو طباعة قائمة الأدوية" : "Share or print medication list"}
+            className="h-9 shrink-0 rounded-xl bg-card border border-[hsl(var(--nav-border))] px-3 flex items-center justify-center gap-1.5 text-primary text-sm font-semibold disabled:opacity-60"
+          >
+            {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
+            {isRTL ? "مشاركة" : "Share"}
+          </button>
+        ) : undefined}
+      />
 
       {medications.length === 0 ? (
         <EmptyState

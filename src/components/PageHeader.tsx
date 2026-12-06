@@ -9,9 +9,11 @@ interface PageHeaderProps {
   showBack?: boolean;
   onAdd?: () => void;
   children?: ReactNode;
+  /** Extra buttons shown before the add button */
+  actions?: ReactNode;
 }
 
-const PageHeader = ({ title, subtitle, showBack, onAdd }: PageHeaderProps) => {
+const PageHeader = ({ title, subtitle, showBack, onAdd, actions }: PageHeaderProps) => {
   const navigate = useNavigate();
   const { isRTL } = useLanguage();
   const BackIcon = isRTL ? ChevronRight : ChevronLeft;
@@ -37,7 +39,10 @@ const PageHeader = ({ title, subtitle, showBack, onAdd }: PageHeaderProps) => {
           </div>
         </div>
 
-        {/* End side: add button */}
+        {/* End side: extra actions + add button */}
+        {(actions || onAdd) && (
+        <div className="flex items-center gap-2 shrink-0">
+        {actions}
         {onAdd && (
           <button
             onClick={onAdd}
@@ -45,6 +50,8 @@ const PageHeader = ({ title, subtitle, showBack, onAdd }: PageHeaderProps) => {
           >
             <Plus className="w-5 h-5" />
           </button>
+        )}
+        </div>
         )}
       </div>
     </div>
