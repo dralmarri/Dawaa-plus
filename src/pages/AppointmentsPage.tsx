@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import type { Appointment } from "@/types";
 import { formatTime12 } from "@/lib/time";
+import { rescheduleAllNotifications } from "@/lib/notifications";
 
 const AppointmentsPage = () => {
   const { t, isRTL } = useLanguage();
@@ -122,6 +123,7 @@ const AppointmentsPage = () => {
     };
     store.saveAppointment(apt);
     setAppointments([...store.getAppointments()]);
+    rescheduleAllNotifications().catch(() => {});
     setShowForm(false);
     setEditingId(null);
   };
@@ -130,6 +132,7 @@ const AppointmentsPage = () => {
     if (!deleteId) return;
     store.deleteAppointment(deleteId);
     setAppointments([...store.getAppointments()]);
+    rescheduleAllNotifications().catch(() => {});
     setDeleteId(null);
   };
 
@@ -138,6 +141,7 @@ const AppointmentsPage = () => {
     if (!apt) return;
     await store.saveAppointment({ ...apt, completed: !apt.completed });
     setAppointments([...store.getAppointments()]);
+    rescheduleAllNotifications().catch(() => {});
   };
 
   return (

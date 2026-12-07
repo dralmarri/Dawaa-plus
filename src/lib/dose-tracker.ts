@@ -237,3 +237,43 @@ export async function undoDose(recordId: string): Promise<void> {
   // Re-arm notifications so the daily reminder is scheduled again
   rescheduleAllNotifications().catch(() => {});
 }
+
+/**
+ * Find (or create) the dose record for a medication + time on a given date.
+ * Used by notification buttons, which only know the medication and time slot.
+ */
+async function findOrCreateSlotRecord(medicationId: string, scheduledTime: string, date: string): Promise<DoseRecord | null> {
+  const med = store.getMedications().find(m => m.id === medicationId);
+  if (!med) return null;
+  if (date === format(new Date(), 'yyyy-MM-dd')) generateTodayDoses();
+  const existing = store.getDoseRecords().find(r =>
+    r.medicationId === medicationId && r.scheduledTime === scheduledTime && r.date === date);
+  if (existing) return existing;
+  const record: DoseRecord = {
+    id: crypto.randomUUID(),
+    medicationId,
+    medicationName: med.name,
+    scheduledTime,
+    status: 'pending',
+    date,
+  };
+  await store.saveDoseRecord(record);
+  return record;
+}
+
+/** Mark a slot as taken from a notification button. Returns the medication name, or null. */
+export async function markSlotTaken(medicationId: string, scheduledTime: string, date: string) {
+  const record = await findOrCreateSlotRecord(medicationId, scheduledTime, date);
+  if (!record) return null;
+  if (record.status === 'taken') return { name: record.medicationName, lowStockMed: undefined };
+  const { lowStockMed } = await markDoseTaken(record.id);
+  return { name: record.medicationName, lowStockMed };
+}
+
+/** Mark a slot as skipped (missed) from a notification button. */
+export async function markSlotSkipped(medicationId: string, scheduledTime: string, date: string) {
+  const record = await findOrCreateSlotRecord(medicationId, scheduledTime, date);
+  if (!record) return null;
+  if (record.status !== 'taken') await markDoseMissed(record.id);
+  return { name: record.medicationName };
+}

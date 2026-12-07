@@ -43,7 +43,14 @@ const HomePage = () => {
       setTodayDoses(generateTodayDoses());
     }, 60 * 1000);
 
-    return () => clearInterval(interval);
+    // Refresh when a dose is logged from a notification button
+    const onDosesUpdated = () => setTodayDoses(generateTodayDoses());
+    window.addEventListener("doses-updated", onDosesUpdated);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("doses-updated", onDosesUpdated);
+    };
   }, []);
 
   const today = format(new Date(), "yyyy-MM-dd");

@@ -3,7 +3,9 @@ import {
   requestNotificationPermission,
   scheduleMedicationNotifications,
   startNotificationLoop,
+  registerNotificationActionHandler,
 } from '@/lib/notifications';
+import { handleNotificationAction } from '@/lib/notificationActions';
 import { store } from '@/lib/store';
 import { App as CapApp } from '@capacitor/app';
 
@@ -11,6 +13,12 @@ const FIRST_RUN_KEY = 'dawaa_notif_prompted_v1';
 
 export function useNotifications() {
   useEffect(() => {
+    // Attach the tap/button handler first so a launch from a notification
+    // button (Taken / Snooze / Skip) is handled.
+    registerNotificationActionHandler((a) => {
+      handleNotificationAction(a).catch(() => {});
+    });
+
     const init = async () => {
       const settings = store.getSettings();
       const alreadyPrompted = localStorage.getItem(FIRST_RUN_KEY) === '1';

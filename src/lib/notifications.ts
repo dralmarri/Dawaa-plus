@@ -1,10 +1,69 @@
-import { LocalNotifications, PermissionStatus, type Schedule } from '@capacitor/local-notifications';
+import {
+  LocalNotifications,
+  PermissionStatus,
+  type ActionPerformed,
+  type LocalNotificationSchema,
+  type Schedule,
+} from '@capacitor/local-notifications';
 import { store } from './store';
 import type { Medication, Appointment } from '@/types';
 import { formatTime12 } from "@/lib/time";
 
+// ─────────────────────────────────────────────────────────────────────────
+// Notification design (Dec 2026 redesign)
+//
+//  • Daily medications: ONE notification per exact dose time that lists
+//    every medication due at that time with its dose (e.g. "Lipitor 20mg —
+//    1 pill · after meal"). Buttons: Taken / Snooze 10 min / Skip.
+//    If the dose is not logged, a follow-up fires 30 minutes later.
+//  • Interval medications (weekly / every 2 weeks / monthly): a heads-up the
+//    evening before, a morning heads-up on the day (when the dose is later
+//    in the day), the dose reminder itself with buttons, and two follow-ups
+//    (+1h, +3h) until it is logged. The next two occurrences are always
+//    scheduled so a 2-week injection is never forgotten even if the app is
+//    not opened in between.
+//  • Every notification belongs to a category (thread) so iOS stacks them
+//    neatly: medications, periodic doses, appointments, measurements,
+//    supply/expiry alerts.
+//  • Medication reminders use the app's own chime (dawaa_chime.wav).
+// ─────────────────────────────────────────────────────────────────────────
+
+const MED_SOUND = 'dawaa_chime.wav';
+const MED_CHANNEL = 'dawaa-medications';
+const GENERAL_CHANNEL = 'dawaa-general';
+const SMALL_ICON = 'ic_stat_dawaa';
+
+export const ACTION_TYPE_DOSE = 'DAWAA_DOSE';
+const ACTION_TYPE_MEASURE = 'DAWAA_MEASURE';
+const ACTION_TYPE_APPT = 'DAWAA_APPT';
+
+export const SNOOZE_MINUTES = 10;
+const DAILY_FOLLOW_UP_MINUTES = 30;
+const INTERVAL_FOLLOW_UPS_MINUTES = [60, 180];
+const INTERVAL_EVE_HOUR = 20; // heads-up the evening before, 8 PM
+const MORNING_HEADS_UP_HOUR = 9;
+// iOS keeps at most 64 pending local notifications per app.
+const IOS_PENDING_LIMIT = 60;
+
+const THREAD = {
+  daily: 'dawaa-meds',
+  interval: 'dawaa-periodic',
+  appointments: 'dawaa-appointments',
+  measurements: 'dawaa-measurements',
+  supply: 'dawaa-supply',
+} as const;
+
+export type DoseSlot = { m: string; t: string };
+export type NotificationExtra = {
+  kind: 'dose' | 'measure' | 'appointment' | 'supply';
+  route?: string;
+  doses?: DoseSlot[];
+  date?: string; // yyyy-MM-dd for one-shot dose notifications
+};
+
 let scheduledIds: number[] = [];
 let listenersRegistered = false;
+let actionTypesLanguage: string | null = null;
 
 export async function requestNotificationPermission(): Promise<boolean> {
   const status: PermissionStatus = await LocalNotifications.requestPermissions();
@@ -16,53 +75,29 @@ export async function getPermissionStatus(): Promise<string> {
   return status.display;
 }
 
-/**
- * Register foreground notification listeners so notifications display even when app is open
- */
-async function registerListeners() {
-  if (listenersRegistered) return;
-  listenersRegistered = true;
+// ── Helpers ──────────────────────────────────────────────────────────────
 
-  // Ensure notification channel exists (Android 8+)
-  try {
-    await LocalNotifications.createChannel({
-      id: 'medication-reminders',
-      name: 'Medication Reminders',
-      description: 'Reminders for medication doses and health tracking',
-      importance: 5, // IMPORTANCE_HIGH
-      visibility: 1, // VISIBILITY_PUBLIC
-      vibration: true,
-      sound: 'default',
-    });
-  } catch {
-    // ignore — channel may already exist or not supported
-  }
+export function ymd(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
-  await LocalNotifications.addListener('localNotificationReceived', (_notification) => {
-    // foreground notification received
-  });
+function addMinutes(d: Date, minutes: number): Date {
+  return new Date(d.getTime() + minutes * 60 * 1000);
+}
 
-  await LocalNotifications.addListener('localNotificationActionPerformed', (_action) => {
-    // notification action performed
-  });
+function atTime(date: Date, timeStr: string): Date | null {
+  const [h, m] = timeStr.split(':').map(Number);
+  if (isNaN(h) || isNaN(m)) return null;
+  const d = new Date(date);
+  d.setHours(h, m, 0, 0);
+  return d;
 }
 
 function parseMinutes(reminderBefore: string): number {
-  switch (reminderBefore) {
-    case '0': return 0;
-    case '5': return 5;
-    case '10': return 10;
-    case '15': return 15;
-    case '30': return 30;
-    case '60': return 60;
-    case '120': return 120;
-    default: return 5;
-  }
+  const n = Number(reminderBefore);
+  return [0, 5, 10, 15, 30, 60, 120].includes(n) ? n : 5;
 }
 
-// Appointment reminder offset (minutes before the appointment) from the
-// value stored on the appointment. Used in addition to the always-on
-// day-before reminder.
 function parseApptReminderMinutes(reminderBefore: string): number {
   switch (reminderBefore) {
     case 'At time': return 0;
@@ -77,67 +112,109 @@ function parseApptReminderMinutes(reminderBefore: string): number {
 
 function getApptOffsetLabel(minutes: number, isArabic: boolean): string {
   if (minutes <= 0) return isArabic ? 'الآن' : 'now';
-  if (minutes < 60) return isArabic ? `خلال ${minutes} دقيقة` : `in ${minutes} minutes`;
-  if (minutes === 60) return isArabic ? 'خلال ساعة' : 'in 1 hour';
-  if (minutes === 120) return isArabic ? 'خلال ساعتين' : 'in 2 hours';
+  if (minutes < 60) return isArabic ? `بعد ${minutes} ${minutes <= 10 ? 'دقائق' : 'دقيقة'}` : `in ${minutes} minutes`;
+  if (minutes === 60) return isArabic ? 'بعد ساعة' : 'in 1 hour';
+  if (minutes === 120) return isArabic ? 'بعد ساعتين' : 'in 2 hours';
   const hours = Math.round(minutes / 60);
-  return isArabic ? `خلال ${hours} ساعات` : `in ${hours} hours`;
+  return isArabic ? `بعد ${hours} ساعات` : `in ${hours} hours`;
 }
 
-// Non-daily medications (weekly / biweekly / monthly / specific days) get a
-// clearly distinct reminder so the user knows today is a scheduled periodic
-// dose — separate from the regular daily dose reminders.
-function getScheduledDoseFreqLabel(frequency: string, isArabic: boolean): string {
-  switch (frequency) {
-    case 'Every week':
-    case 'weekly':
-      return isArabic ? 'الجرعة الأسبوعية' : 'weekly dose';
-    case 'Every 2 weeks':
-    case 'every_two_weeks':
-      return isArabic ? 'جرعة كل أسبوعين' : 'biweekly dose';
-    case 'Every month':
-    case 'monthly':
-      return isArabic ? 'الجرعة الشهرية' : 'monthly dose';
-    case 'Specific days':
-      return isArabic ? 'جرعة اليوم المحدد' : 'scheduled-day dose';
-    default:
-      return isArabic ? 'الجرعة المجدولة' : 'scheduled dose';
+/** Stable numeric ID from a key + suffix. */
+function stableId(key: string, suffix: string): number {
+  let hash = 0;
+  const str = key + suffix;
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) - hash) + str.charCodeAt(i);
+    hash |= 0;
+  }
+  return Math.abs(hash) % 1000000 + 10000; // avoid the fixed low ids
+}
+
+const FORM_EMOJI: Record<string, string> = {
+  Pills: '💊', Capsules: '💊', Liquid: '🥄', Injection: '💉',
+  Drops: '💧', Cream: '🧴', Inhaler: '🌬️', Patches: '🩹',
+};
+
+function formUnit(form: string, qty: number, isArabic: boolean): string {
+  const many = qty !== 1;
+  if (isArabic) {
+    switch (form) {
+      case 'Pills': return qty === 1 ? 'حبة' : qty === 2 ? 'حبتان' : 'حبات';
+      case 'Capsules': return many ? 'كبسولات' : 'كبسولة';
+      case 'Liquid': return 'مل';
+      case 'Injection': return many ? 'إبر' : 'إبرة';
+      case 'Drops': return many ? 'قطرات' : 'قطرة';
+      case 'Cream': return 'دهان';
+      case 'Inhaler': return many ? 'بخات' : 'بخة';
+      case 'Patches': return many ? 'لصقات' : 'لصقة';
+      default: return '';
+    }
+  }
+  switch (form) {
+    case 'Pills': return many ? 'pills' : 'pill';
+    case 'Capsules': return many ? 'capsules' : 'capsule';
+    case 'Liquid': return 'ml';
+    case 'Injection': return many ? 'injections' : 'injection';
+    case 'Drops': return many ? 'drops' : 'drop';
+    case 'Cream': return 'application';
+    case 'Inhaler': return many ? 'puffs' : 'puff';
+    case 'Patches': return many ? 'patches' : 'patch';
+    default: return '';
   }
 }
 
-function getScheduledDoseText(med: Medication, isArabic: boolean): { title: string; body: string } {
-  const freqLabel = getScheduledDoseFreqLabel(med.frequency, isArabic);
-  return {
-    title: isArabic ? '📌 موعد جرعة مجدولة اليوم' : '📌 Scheduled Dose Today',
-    body: isArabic
-      ? `اليوم موعد ${freqLabel}: ${med.name} - ${med.dosage} ${med.form}`
-      : `Today is your ${freqLabel}: ${med.name} - ${med.dosage} ${med.form}`,
-  };
+function mealLabel(meal: Medication['mealRelation'], isArabic: boolean): string {
+  switch (meal) {
+    case 'Before meal': return isArabic ? 'قبل الأكل' : 'before meal';
+    case 'After meal': return isArabic ? 'بعد الأكل' : 'after meal';
+    case 'With meal': return isArabic ? 'مع الأكل' : 'with meal';
+    default: return '';
+  }
+}
+
+function medName(med: Medication): string {
+  return med.concentration ? `${med.name} ${med.concentration}` : med.name;
+}
+
+/** "1 pill · after meal" */
+function doseDetail(med: Medication, isArabic: boolean): string {
+  const qty = med.dosage > 0 ? med.dosage : 1;
+  if (isArabic && med.form === 'Pills' && qty === 2) {
+    const meal = mealLabel(med.mealRelation, true);
+    return meal ? `حبتان · ${meal}` : 'حبتان';
+  }
+  const parts = [`${qty} ${formUnit(med.form, qty, isArabic)}`.trim()];
+  const meal = mealLabel(med.mealRelation, isArabic);
+  if (meal) parts.push(meal);
+  return parts.join(' · ');
+}
+
+function intervalLabel(frequency: string, isArabic: boolean): string {
+  switch (frequency) {
+    case 'Every week':
+    case 'weekly':
+      return isArabic ? 'أسبوعية' : 'weekly';
+    case 'Every 2 weeks':
+    case 'every_two_weeks':
+      return isArabic ? 'كل أسبوعين' : 'every 2 weeks';
+    case 'Every month':
+    case 'monthly':
+      return isArabic ? 'شهرية' : 'monthly';
+    default:
+      return isArabic ? 'مجدولة' : 'scheduled';
+  }
+}
+
+/** "حقنة" / "injection" for injections, otherwise "جرعة" / "dose". */
+function doseNoun(med: Medication, isArabic: boolean): string {
+  if (med.form === 'Injection') return isArabic ? 'إبرة' : 'injection';
+  return isArabic ? 'جرعة' : 'dose';
 }
 
 const DAILY_FREQS = new Set([
   'Once daily', 'Twice daily', 'Three times daily', 'Four times daily', 'Every X hours',
   'once_daily', 'twice_daily', 'three_times_daily', 'four_times_daily', 'every_x_hours', 'daily',
 ]);
-
-function getDosePeriod(timeStr: string): 'fajr' | 'morning' | 'evening' {
-  const [hour] = timeStr.split(':').map(Number);
-  if (hour >= 4 && hour < 6) return 'fajr';
-  if (hour >= 6 && hour < 12) return 'morning';
-  return 'evening';
-}
-
-function getGroupedDoseText(period: 'fajr' | 'morning' | 'evening', isArabic: boolean) {
-  if (isArabic) {
-    if (period === 'fajr') return { title: 'حان الآن موعد جرعة الفجر', body: 'تذكير: حان وقت أخذ جرعة الفجر' };
-    if (period === 'morning') return { title: 'حان الآن موعد جرعة الصباح', body: 'تذكير: حان وقت أخذ جرعة الصباح' };
-    return { title: 'حان الآن موعد جرعة المساء', body: 'تذكير: حان وقت أخذ جرعة المساء' };
-  }
-
-  if (period === 'fajr') return { title: 'Fajr Dose Time', body: 'Reminder: It is time to take your Fajr dose' };
-  if (period === 'morning') return { title: 'Morning Dose Time', body: 'Reminder: It is time to take your morning dose' };
-  return { title: 'Evening Dose Time', body: 'Reminder: It is time to take your evening dose' };
-}
 
 function isTemporaryMedicationExpired(med: Medication, date: Date): boolean {
   if (med.isChronic || !med.durationDays || !med.createdAt) return false;
@@ -161,7 +238,7 @@ function isMedicationScheduledOnDate(med: Medication, date: Date): boolean {
   start.setHours(0, 0, 0, 0);
   if (target < start) return false;
 
-  const diffDays = Math.floor((target.getTime() - start.getTime()) / (24 * 60 * 60 * 1000));
+  const diffDays = Math.round((target.getTime() - start.getTime()) / (24 * 60 * 60 * 1000));
   switch (med.frequency) {
     case 'Every week':
     case 'weekly':
@@ -177,36 +254,141 @@ function isMedicationScheduledOnDate(med: Medication, date: Date): boolean {
   }
 }
 
-function getNextMedicationDate(med: Medication, from: Date): Date | null {
-  const cursor = new Date(from);
-  cursor.setHours(0, 0, 0, 0);
-
-  for (let i = 0; i <= 370; i++) {
-    if (isMedicationScheduledOnDate(med, cursor)) return new Date(cursor);
-    cursor.setDate(cursor.getDate() + 1);
-  }
-
-  return null;
-}
-
 function compareTime(a: string, b: string): number {
   const [aH = 0, aM = 0] = a.split(':').map(Number);
   const [bH = 0, bM = 0] = b.split(':').map(Number);
   return (aH * 60 + aM) - (bH * 60 + bM);
 }
 
-/**
- * Generate a stable numeric ID from medication ID + time string
- */
-function stableId(medId: string, timeStr: string): number {
-  let hash = 0;
-  const str = medId + timeStr;
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash |= 0; // Convert to 32-bit integer
+// Doses the user explicitly skipped from a notification ("date|medId|time").
+// Kept separately because an auto-missed dose should still get a follow-up,
+// while a skipped one should not.
+const SKIPPED_KEY = 'dawaa_skipped_doses_v1';
+
+export function rememberSkippedDose(date: string, medId: string, time: string) {
+  try {
+    const cutoff = ymd(addMinutes(new Date(), -3 * 24 * 60));
+    const list: string[] = JSON.parse(localStorage.getItem(SKIPPED_KEY) || '[]')
+      .filter((k: string) => k.slice(0, 10) >= cutoff);
+    const key = `${date}|${medId}|${time}`;
+    if (!list.includes(key)) list.push(key);
+    localStorage.setItem(SKIPPED_KEY, JSON.stringify(list));
+  } catch {
+    // ignore
   }
-  return Math.abs(hash) % 100000 + 1; // Keep in a safe range, avoid 0
+}
+
+function getSkippedDoses(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(SKIPPED_KEY) || '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+// ── Registration ─────────────────────────────────────────────────────────
+
+async function ensureChannels() {
+  try {
+    await LocalNotifications.createChannel({
+      id: MED_CHANNEL,
+      name: 'Medication Reminders',
+      description: 'Medication doses, periodic injections and follow-ups',
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+      sound: MED_SOUND,
+    });
+    await LocalNotifications.createChannel({
+      id: GENERAL_CHANNEL,
+      name: 'Appointments & Health',
+      description: 'Appointments, measurements, stock and expiry alerts',
+      importance: 4,
+      visibility: 1,
+      vibration: true,
+      sound: 'default',
+    });
+  } catch {
+    // iOS / web: channels not supported
+  }
+}
+
+async function registerActionTypes(isArabic: boolean) {
+  const lang = isArabic ? 'ar' : 'en';
+  if (actionTypesLanguage === lang) return;
+  try {
+    await LocalNotifications.registerActionTypes({
+      types: [
+        {
+          id: ACTION_TYPE_DOSE,
+          actions: [
+            { id: 'taken', title: isArabic ? '✅ تم أخذها' : '✅ Taken', foreground: true },
+            { id: 'snooze', title: isArabic ? `⏰ ذكّرني بعد ${SNOOZE_MINUTES} دقائق` : `⏰ Snooze ${SNOOZE_MINUTES} min`, foreground: true },
+            { id: 'skip', title: isArabic ? 'تخطي هذه الجرعة' : 'Skip this dose', destructive: true, foreground: true },
+          ],
+        },
+        {
+          id: ACTION_TYPE_MEASURE,
+          actions: [
+            { id: 'open', title: isArabic ? '📝 سجّل القراءة الآن' : '📝 Log reading now', foreground: true },
+            { id: 'snooze', title: isArabic ? '⏰ ذكّرني بعد 15 دقيقة' : '⏰ Remind me in 15 min', foreground: true },
+          ],
+        },
+        {
+          id: ACTION_TYPE_APPT,
+          actions: [
+            { id: 'open', title: isArabic ? '📅 عرض الموعد' : '📅 View appointment', foreground: true },
+          ],
+        },
+      ],
+    });
+    actionTypesLanguage = lang;
+  } catch {
+    // web: not supported
+  }
+}
+
+async function registerListeners() {
+  if (listenersRegistered) return;
+  listenersRegistered = true;
+  await ensureChannels();
+}
+
+// ── Scheduling ───────────────────────────────────────────────────────────
+
+type Pending = LocalNotificationSchema & { _priority: number; _at?: number };
+
+function base(
+  id: number,
+  title: string,
+  body: string,
+  schedule: Schedule,
+  opts: {
+    thread: string;
+    medSound?: boolean;
+    actionTypeId?: string;
+    extra?: NotificationExtra;
+    summary?: string;
+    priority: number;
+  },
+): Pending {
+  return {
+    id,
+    title,
+    body,
+    largeBody: body,
+    schedule,
+    sound: opts.medSound ? MED_SOUND : 'default',
+    smallIcon: SMALL_ICON,
+    channelId: opts.medSound ? MED_CHANNEL : GENERAL_CHANNEL,
+    threadIdentifier: opts.thread,
+    group: opts.thread,
+    summaryArgument: opts.summary,
+    actionTypeId: opts.actionTypeId,
+    extra: opts.extra,
+    _priority: opts.priority,
+    _at: schedule.at ? schedule.at.getTime() : undefined,
+  };
 }
 
 export async function scheduleMedicationNotifications() {
@@ -229,172 +411,234 @@ export async function scheduleMedicationNotifications() {
   const settings = store.getSettings();
   if (!settings.notifications) return;
 
+  const isArabic = settings.language === 'ar';
+  await registerActionTypes(isArabic);
+
   const medications = store.getMedications();
   const reminderMinutes = parseMinutes(settings.reminderBefore);
   const now = new Date();
-  const isArabic = settings.language === 'ar';
+  const todayStr = ymd(now);
 
-  // Build a set of "med|time" doses already taken today — we should NOT
-  // re-schedule a reminder for these today (avoids notification still
-  // firing after the user marked the dose as taken).
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const takenToday = new Set<string>();
+  // Doses already handled: taken (any day) or explicitly skipped.
+  const handled = new Set<string>();
   try {
-    const records = store.getDoseRecords() || [];
-    records.forEach((r) => {
-      if (r.date === todayStr && r.status === 'taken') {
-        takenToday.add(`${r.medicationId}|${r.scheduledTime}`);
-      }
+    (store.getDoseRecords() || []).forEach((r) => {
+      if (r.status === 'taken') handled.add(`${r.date}|${r.medicationId}|${r.scheduledTime}`);
     });
   } catch {
-    // ignore — if dose records unavailable, fall back to cron schedule
+    // ignore
   }
+  getSkippedDoses().forEach(k => handled.add(k));
+  const isHandled = (date: string, medId: string, time: string) => handled.has(`${date}|${medId}|${time}`);
 
-  const notifications: Array<{
-    id: number;
-    title: string;
-    body: string;
-    schedule: Schedule;
-    sound: string;
-    smallIcon: string;
-  }> = [];
+  const notifications: Pending[] = [];
 
-  const dailyMeds = medications.filter(m => DAILY_FREQS.has(m.frequency));
-  const nonDailyMeds = medications.filter(m => !DAILY_FREQS.has(m.frequency));
-
-  // Group daily meds into only three dose reminders: Fajr, morning, evening
-  const groups = new Map<'fajr' | 'morning' | 'evening', Array<{ med: Medication; timeStr: string }>>();
+  // ════════════ 1) Daily medications — grouped by exact dose time ════════════
+  const dailyMeds = medications.filter(m => DAILY_FREQS.has(m.frequency) && !isTemporaryMedicationExpired(m, now));
+  const byTime = new Map<string, Medication[]>();
   dailyMeds.forEach(med => {
-    med.times.forEach(timeStr => {
-      const period = getDosePeriod(timeStr);
-      if (!groups.has(period)) groups.set(period, []);
-      groups.get(period)!.push({ med, timeStr });
+    med.times.forEach(t => {
+      if (!atTime(now, t)) return;
+      if (!byTime.has(t)) byTime.set(t, []);
+      if (!byTime.get(t)!.some(m => m.id === med.id)) byTime.get(t)!.push(med);
     });
   });
 
+  [...byTime.keys()].sort(compareTime).forEach(timeStr => {
+    const meds = byTime.get(timeStr)!;
+    const doses: DoseSlot[] = meds.map(m => ({ m: m.id, t: timeStr }));
+    const timeLabel = formatTime12(timeStr, isArabic);
+    const lines = meds.map(m => `${FORM_EMOJI[m.form] || '💊'} ${medName(m)} — ${doseDetail(m, isArabic)}`);
+    const single = meds.length === 1 ? meds[0] : null;
 
-  const scheduleEntry = (
-    id: number,
-    timeStr: string,
-    title: string,
-    body: string,
-    allTaken: boolean,
-  ) => {
-    const [hours, minutes] = timeStr.split(':').map(Number);
-    if (isNaN(hours) || isNaN(minutes)) return;
-    const totalMinutes = hours * 60 + minutes - reminderMinutes;
-    const notifyHour = ((Math.floor(totalMinutes / 60) % 24) + 24) % 24;
-    const notifyMinute = ((totalMinutes % 60) + 60) % 60;
+    let title: string;
+    if (reminderMinutes > 0) {
+      title = single
+        ? `⏰ ${getApptOffsetLabel(reminderMinutes, isArabic)}: ${medName(single)}`
+        : (isArabic ? `⏰ ${getApptOffsetLabel(reminderMinutes, true)}: موعد ${meds.length} أدوية` : `⏰ ${getApptOffsetLabel(reminderMinutes, false)}: ${meds.length} medications due`);
+    } else {
+      title = single
+        ? (isArabic ? `💊 حان وقت ${medName(single)}` : `💊 Time for ${medName(single)}`)
+        : (isArabic ? `💊 حان وقت أدويتك (${meds.length})` : `💊 Time for your medications (${meds.length})`);
+    }
+    const header = isArabic ? `جرعة الساعة ${timeLabel}` : `${timeLabel} dose`;
+    const body = single
+      ? `${doseDetail(single, isArabic)}\n${header}`
+      : `${lines.join('\n')}\n${header}`;
+
+    const extraFor = (date?: string): NotificationExtra => ({ kind: 'dose', route: '/', doses, date });
+    const allTakenToday = doses.every(d => isHandled(todayStr, d.m, d.t));
+
+    const doseAtToday = atTime(now, timeStr)!;
+    const notifyToday = addMinutes(doseAtToday, -reminderMinutes);
+    const id = stableId('daily', timeStr);
     scheduledIds.push(id);
 
     let schedule: Schedule;
-    if (allTaken) {
-      const tomorrow = new Date(now);
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      tomorrow.setHours(notifyHour, notifyMinute, 0, 0);
+    if (allTakenToday && notifyToday.getTime() > now.getTime()) {
+      // Already logged ahead of time → start the repeating reminder tomorrow.
+      const tomorrow = addMinutes(notifyToday, 24 * 60);
       schedule = { at: tomorrow, repeats: true, every: 'day', allowWhileIdle: true };
     } else {
-      schedule = { on: { hour: notifyHour, minute: notifyMinute }, allowWhileIdle: true };
+      schedule = { on: { hour: notifyToday.getHours(), minute: notifyToday.getMinutes() }, allowWhileIdle: true };
     }
-    notifications.push({
-      id, title, body, schedule,
-      sound: 'default',
-      smallIcon: 'ic_stat_dawaa',
+    notifications.push(base(id, title, body, schedule, {
+      thread: THREAD.daily, medSound: true, actionTypeId: ACTION_TYPE_DOSE,
+      extra: extraFor(), summary: isArabic ? 'تذكير دواء' : 'medication reminder', priority: 0,
+    }));
+
+    // Follow-up 30 minutes after the dose time if it has not been logged.
+    let followDate = new Date(now);
+    let followAt = addMinutes(doseAtToday, DAILY_FOLLOW_UP_MINUTES);
+    if (allTakenToday || followAt.getTime() <= now.getTime()) {
+      followDate = addMinutes(now, 24 * 60);
+      followAt = addMinutes(followAt, 24 * 60);
+    }
+    const followDateStr = ymd(followDate);
+    const pendingMeds = meds.filter(m => !isHandled(followDateStr, m.id, timeStr));
+    if (pendingMeds.length > 0) {
+      const fid = stableId('daily-follow', timeStr);
+      scheduledIds.push(fid);
+      const names = pendingMeds.map(m => medName(m)).join(isArabic ? '، ' : ', ');
+      notifications.push(base(fid,
+        isArabic ? `⚠️ لم تسجّل جرعة ${timeLabel} بعد` : `⚠️ ${timeLabel} dose not logged yet`,
+        isArabic ? `هل أخذت: ${names}؟\nاضغط مطولاً على الإشعار لتسجيلها.` : `Did you take: ${names}?\nLong-press to log it.`,
+        { at: followAt, allowWhileIdle: true },
+        {
+          thread: THREAD.daily, medSound: true, actionTypeId: ACTION_TYPE_DOSE,
+          extra: { kind: 'dose', route: '/', doses: pendingMeds.map(m => ({ m: m.id, t: timeStr })), date: followDateStr },
+          priority: 1,
+        }));
+    }
+  });
+
+  // ════════════ 2) Interval medications (weekly / 2 weeks / monthly) ════════════
+  const intervalMeds = medications.filter(m => !DAILY_FREQS.has(m.frequency));
+  intervalMeds.forEach(med => {
+    const emoji = FORM_EMOJI[med.form] || '💊';
+    const noun = doseNoun(med, isArabic);
+    const freq = intervalLabel(med.frequency, isArabic);
+    const name = medName(med);
+    const detail = doseDetail(med, isArabic);
+
+    med.times.forEach(timeStr => {
+      // Next two occurrences (skip today's if already logged).
+      const occurrences: Date[] = [];
+      const cursor = new Date(now);
+      cursor.setHours(0, 0, 0, 0);
+      for (let i = 0; i <= 400 && occurrences.length < 2; i++) {
+        if (isMedicationScheduledOnDate(med, cursor)) {
+          const dStr = ymd(cursor);
+          const doseAt = atTime(cursor, timeStr);
+          const lastFollow = doseAt ? addMinutes(doseAt, INTERVAL_FOLLOW_UPS_MINUTES[INTERVAL_FOLLOW_UPS_MINUTES.length - 1]) : null;
+          if (doseAt && !isHandled(dStr, med.id, timeStr) && lastFollow!.getTime() > now.getTime()) {
+            occurrences.push(new Date(cursor));
+          }
+        }
+        cursor.setDate(cursor.getDate() + 1);
+      }
+
+      occurrences.forEach((day, occIdx) => {
+        const dStr = ymd(day);
+        const doseAt = atTime(day, timeStr)!;
+        const timeLabel = formatTime12(timeStr, isArabic);
+        const extra: NotificationExtra = { kind: 'dose', route: '/', doses: [{ m: med.id, t: timeStr }], date: dStr };
+        const key = `${med.id}|${timeStr}|${dStr}`;
+        const push = (suffix: string, at: Date, title: string, body: string, withActions: boolean, priority: number) => {
+          if (at.getTime() <= now.getTime()) return;
+          const id = stableId(key, suffix);
+          scheduledIds.push(id);
+          notifications.push(base(id, title, body, { at, allowWhileIdle: true }, {
+            thread: THREAD.interval, medSound: true,
+            actionTypeId: withActions ? ACTION_TYPE_DOSE : undefined,
+            extra, summary: isArabic ? 'جرعة دورية' : 'periodic dose', priority,
+          }));
+        };
+
+        // a) Evening before (8 PM)
+        const eve = new Date(day);
+        eve.setDate(eve.getDate() - 1);
+        eve.setHours(INTERVAL_EVE_HOUR, 0, 0, 0);
+        push('eve', eve,
+          isArabic ? `📅 غداً موعد ${noun} ${name}` : `📅 Tomorrow: ${name} ${noun}`,
+          isArabic
+            ? `${emoji} ${noun} ${freq} — ${detail}\nغداً الساعة ${timeLabel}. جهّزها من الآن حتى لا تنساها.`
+            : `${emoji} ${freq} ${noun} — ${detail}\nTomorrow at ${timeLabel}. Get it ready now so you don't forget.`,
+          false, 2 + occIdx);
+
+        // b) Morning of the day, if the dose is later in the day
+        if (doseAt.getHours() >= MORNING_HEADS_UP_HOUR + 2) {
+          const morning = new Date(day);
+          morning.setHours(MORNING_HEADS_UP_HOUR, 0, 0, 0);
+          push('morning', morning,
+            isArabic ? `📌 اليوم موعد ${noun} ${name}` : `📌 Today: ${name} ${noun}`,
+            isArabic
+              ? `${emoji} ${noun} ${freq} — الساعة ${timeLabel}\n${detail}`
+              : `${emoji} ${freq} ${noun} — at ${timeLabel}\n${detail}`,
+            false, 2 + occIdx);
+        }
+
+        // c) The dose itself
+        push('dose', addMinutes(doseAt, -reminderMinutes),
+          isArabic ? `${emoji} الآن: ${noun} ${name}` : `${emoji} Now: ${name} ${noun}`,
+          isArabic
+            ? `${noun} ${freq} — ${detail}\nالموعد ${timeLabel}. اضغط مطولاً لتسجيلها.`
+            : `${freq} ${noun} — ${detail}\nDue at ${timeLabel}. Long-press to log it.`,
+          true, 1 + occIdx);
+
+        // d) Follow-ups until it is logged
+        INTERVAL_FOLLOW_UPS_MINUTES.forEach((mins, i) => {
+          push(`follow-${i}`, addMinutes(doseAt, mins),
+            isArabic ? `⚠️ لم تسجّل ${noun} ${name} اليوم` : `⚠️ ${name} ${noun} not logged today`,
+            isArabic
+              ? `كان موعدها الساعة ${timeLabel} (${noun} ${freq}). إن أخذتها اضغط «تم أخذها».`
+              : `It was due at ${timeLabel} (${freq} ${noun}). If you took it, tap "Taken".`,
+            true, 2 + occIdx);
+        });
+      });
+    });
+  });
+
+  // ════════════ 3) Measurements (blood pressure / blood sugar) ════════════
+  const measurement = (
+    enabled: boolean | undefined,
+    custom: string[] | undefined,
+    defaults: string[],
+    keyPrefix: string,
+    route: string,
+    titleAr: string, titleEn: string,
+    bodyAr: string, bodyEn: string,
+  ) => {
+    if (!enabled) return;
+    const times = custom && custom.length > 0 ? custom : defaults;
+    times.forEach((t) => {
+      const [h, m] = t.split(':').map(Number);
+      if (isNaN(h) || isNaN(m)) return;
+      const id = stableId(keyPrefix, t);
+      scheduledIds.push(id);
+      const timeLabel = formatTime12(t, isArabic);
+      notifications.push(base(id,
+        isArabic ? titleAr : titleEn,
+        isArabic ? `${bodyAr}\nموعد القياس ${timeLabel}` : `${bodyEn}\nScheduled for ${timeLabel}`,
+        { on: { hour: h, minute: m }, allowWhileIdle: true },
+        {
+          thread: THREAD.measurements, actionTypeId: ACTION_TYPE_MEASURE,
+          extra: { kind: 'measure', route }, priority: 3,
+        }));
     });
   };
 
-  // Daily grouped notifications (maximum three medication reminders total)
-  groups.forEach((items, period) => {
-    const timeStr = items.map(item => item.timeStr).sort(compareTime)[0];
-    const allTaken = items.every(item => takenToday.has(`${item.med.id}|${item.timeStr}`));
-    const { title, body } = getGroupedDoseText(period, isArabic);
-    const id = stableId('daily-group', period);
-    scheduleEntry(id, timeStr, title, body, allTaken);
-  });
+  measurement(settings.bpReminders, settings.bpCustomTimes, ['10:00', '21:00'], 'bp-time', '/blood-pressure',
+    '🩺 وقت قياس ضغط الدم', '🩺 Time to check your blood pressure',
+    'اجلس مرتاحاً 5 دقائق ثم قِس الضغط وسجّل القراءة.',
+    'Sit and rest for 5 minutes, then measure and log your reading.');
 
-  // Non-daily meds (weekly / biweekly / monthly) — per-med notification only on their correct date
-  nonDailyMeds.forEach(med => {
-    const nextDate = getNextMedicationDate(med, now);
-    if (!nextDate) return;
+  measurement(settings.bloodSugarReminders, settings.bloodSugarCustomTimes, ['08:00', '21:00'], 'bs-time', '/blood-sugar',
+    '🩸 وقت قياس السكر', '🩸 Time to check your blood sugar',
+    'قِس مستوى السكر وسجّل القراءة لمتابعة معدلاتك.',
+    'Measure your blood sugar and log it to track your trends.');
 
-    med.times.forEach(timeStr => {
-      const isToday = nextDate.toDateString() === now.toDateString();
-      const allTaken = isToday && takenToday.has(`${med.id}|${timeStr}`);
-      const { title, body } = getScheduledDoseText(med, isArabic);
-      const id = stableId(med.id, timeStr);
-      if (isToday) {
-        scheduleEntry(id, timeStr, title, body, allTaken);
-      } else {
-        const [hours, minutes] = timeStr.split(':').map(Number);
-        if (isNaN(hours) || isNaN(minutes)) return;
-        const at = new Date(nextDate);
-        const totalMinutes = hours * 60 + minutes - reminderMinutes;
-        at.setHours(Math.floor(totalMinutes / 60), ((totalMinutes % 60) + 60) % 60, 0, 0);
-        if (at.getTime() <= now.getTime()) return;
-        scheduledIds.push(id);
-        notifications.push({
-          id,
-          title,
-          body,
-          schedule: { at, allowWhileIdle: true },
-          sound: 'default',
-          smallIcon: 'ic_stat_dawaa',
-        });
-      }
-    });
-  });
-
-  // === Blood Pressure Reminders — opt-in. User-editable list (defaults seeded: 10 AM + 9 PM) ===
-  if (settings.bpReminders) {
-    const bpTimes = (settings.bpCustomTimes && settings.bpCustomTimes.length > 0)
-      ? settings.bpCustomTimes
-      : ['10:00', '21:00'];
-
-    bpTimes.forEach((t) => {
-      const [h, m] = t.split(':').map(Number);
-      if (isNaN(h) || isNaN(m)) return;
-      const id = stableId('bp-time', t);
-      scheduledIds.push(id);
-      const timeLabel = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-      notifications.push({
-        id,
-        title: isArabic ? '🩺 تذكير قياس الضغط' : '🩺 Blood Pressure Reminder',
-        body: isArabic
-          ? `حان وقت قياس ضغط الدم (${timeLabel})`
-          : `Time to measure your blood pressure (${timeLabel})`,
-        schedule: { on: { hour: h, minute: m }, allowWhileIdle: true },
-        sound: 'default',
-        smallIcon: 'ic_stat_dawaa',
-      });
-    });
-  }
-
-  // === Blood Sugar Reminders — opt-in. User-editable list (defaults seeded: 8 AM + 9 PM) ===
-  if (settings.bloodSugarReminders) {
-    const bsTimes = (settings.bloodSugarCustomTimes && settings.bloodSugarCustomTimes.length > 0)
-      ? settings.bloodSugarCustomTimes
-      : ['08:00', '21:00'];
-
-    bsTimes.forEach((t) => {
-      const [h, m] = t.split(':').map(Number);
-      if (isNaN(h) || isNaN(m)) return;
-      const id = stableId('bs-time', t);
-      scheduledIds.push(id);
-      const timeLabel = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-      notifications.push({
-        id,
-        title: isArabic ? '🩸 تذكير قياس السكر' : '🩸 Blood Sugar Reminder',
-        body: isArabic
-          ? `حان وقت قياس مستوى السكر (${timeLabel})`
-          : `Time to measure your blood sugar (${timeLabel})`,
-        schedule: { on: { hour: h, minute: m }, allowWhileIdle: true },
-        sound: 'default',
-        smallIcon: 'ic_stat_dawaa',
-      });
-    });
-  }
-
-  // === Low Stock Alert (≤20% of 2-month supply) — daily at 9 AM ===
+  // ════════════ 4) Low stock (≤20% of a 2-month supply) — daily 9 AM ════════════
   const lowStockMeds = medications.filter(med => {
     const timesPerDay = med.times.length || 1;
     let twoMonthSupply: number;
@@ -411,113 +655,175 @@ export async function scheduleMedicationNotifications() {
   if (lowStockMeds.length > 0) {
     const stockId = 9999;
     scheduledIds.push(stockId);
-    const names = lowStockMeds.map(m => m.name).join(isArabic ? '، ' : ', ');
-
-    notifications.push({
-      id: stockId,
-      title: isArabic ? '⚠️ تنبيه المخزون' : '⚠️ Stock Alert',
-      body: isArabic
-        ? `مخزون منخفض (أقل من 20%): ${names}`
-        : `Low stock (below 20%): ${names}`,
-      schedule: { on: { hour: 9, minute: 0 }, allowWhileIdle: true },
-      sound: 'default',
-      smallIcon: 'ic_stat_dawaa',
-    });
+    const lines = lowStockMeds.map(m =>
+      `• ${medName(m)} — ${isArabic ? 'متبقي' : 'left'} ${m.stock} ${formUnit(m.form, m.stock, isArabic)}`);
+    notifications.push(base(stockId,
+      isArabic
+        ? (lowStockMeds.length === 1 ? `📦 ${medName(lowStockMeds[0])} قارب على النفاد` : `📦 ${lowStockMeds.length} أدوية قاربت على النفاد`)
+        : (lowStockMeds.length === 1 ? `📦 ${medName(lowStockMeds[0])} is running low` : `📦 ${lowStockMeds.length} medications running low`),
+      `${lines.join('\n')}\n${isArabic ? 'اطلب إعادة الصرف قبل أن ينفد.' : 'Refill before you run out.'}`,
+      { on: { hour: 9, minute: 0 }, allowWhileIdle: true },
+      { thread: THREAD.supply, extra: { kind: 'supply', route: '/medications' }, priority: 4 }));
   }
 
-  // === Expiry Date Alert (≤30 days remaining) — daily at 9:05 AM ===
+  // ════════════ 5) Expiry (≤30 days / expired) — daily 9:05 AM ════════════
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
-  const expiringMeds = medications.filter(med => {
-    if (!med.expiryDate) return false;
-    const exp = new Date(med.expiryDate);
-    exp.setHours(0, 0, 0, 0);
-    const days = Math.floor((exp.getTime() - today0.getTime()) / 86400000);
-    return days >= 0 && days <= 30;
-  });
-  const expiredMeds = medications.filter(med => {
-    if (!med.expiryDate) return false;
-    const exp = new Date(med.expiryDate);
-    exp.setHours(0, 0, 0, 0);
-    return exp.getTime() < today0.getTime();
-  });
+  const expiryInfo = medications
+    .filter(med => !!med.expiryDate)
+    .map(med => {
+      const exp = new Date(med.expiryDate!);
+      exp.setHours(0, 0, 0, 0);
+      return { med, days: Math.floor((exp.getTime() - today0.getTime()) / 86400000) };
+    })
+    .filter(x => x.days <= 30)
+    .sort((a, b) => a.days - b.days);
 
-  if (expiringMeds.length > 0 || expiredMeds.length > 0) {
+  if (expiryInfo.length > 0) {
     const expId = 9998;
     scheduledIds.push(expId);
-    const all = [...expiredMeds, ...expiringMeds].map(m => m.name).join(isArabic ? '، ' : ', ');
-    notifications.push({
-      id: expId,
-      title: isArabic ? '⏳ تنبيه انتهاء صلاحية' : '⏳ Expiry Alert',
-      body: isArabic
-        ? `أدوية قاربت على الانتهاء أو منتهية: ${all}`
-        : `Medications expiring soon or expired: ${all}`,
-      schedule: { on: { hour: 9, minute: 5 }, allowWhileIdle: true },
-      sound: 'default',
-      smallIcon: 'ic_stat_dawaa',
+    const lines = expiryInfo.map(({ med, days }) => {
+      const when = days < 0
+        ? (isArabic ? 'منتهي الصلاحية' : 'expired')
+        : days === 0
+          ? (isArabic ? 'ينتهي اليوم' : 'expires today')
+          : (isArabic ? `ينتهي بعد ${days} يوم` : `expires in ${days} days`);
+      return `• ${medName(med)} — ${when}`;
     });
+    const anyExpired = expiryInfo.some(x => x.days < 0);
+    notifications.push(base(expId,
+      isArabic
+        ? (anyExpired ? '⛔ لديك دواء منتهي الصلاحية' : '⏳ دواء قارب على انتهاء الصلاحية')
+        : (anyExpired ? '⛔ You have an expired medication' : '⏳ Medication expiring soon'),
+      `${lines.join('\n')}${anyExpired ? (isArabic ? '\nلا تستخدم الدواء المنتهي واستبدله.' : '\nDo not use expired medicine — replace it.') : ''}`,
+      { on: { hour: 9, minute: 5 }, allowWhileIdle: true },
+      { thread: THREAD.supply, extra: { kind: 'supply', route: '/medications' }, priority: 4 }));
   }
 
-  // === Appointment Reminders (1 day before + 2 hours before) ===
+  // ════════════ 6) Appointments ════════════
   const appointments: Appointment[] = store.getAppointments() || [];
-  const upcomingAppts = appointments.filter(a => !a.completed);
-
-  upcomingAppts.forEach((appt) => {
+  appointments.filter(a => !a.completed).forEach((appt) => {
     const [aH, aM] = appt.time.split(':').map(Number);
     if (isNaN(aH) || isNaN(aM)) return;
-
     const apptDate = new Date(appt.date);
     apptDate.setHours(aH, aM, 0, 0);
+    if (isNaN(apptDate.getTime()) || apptDate.getTime() <= now.getTime()) return;
 
-    // 1 day before
-    const dayBefore = new Date(apptDate.getTime() - 24 * 60 * 60 * 1000);
-    if (dayBefore.getTime() > now.getTime()) {
-      const dayId = stableId(appt.id, 'day-before');
-      scheduledIds.push(dayId);
-      const doctorInfo = appt.doctorName ? (isArabic ? ` - د. ${appt.doctorName}` : ` - Dr. ${appt.doctorName}`) : '';
-      notifications.push({
-        id: dayId,
-        title: isArabic ? '📅 تذكير بموعد طبي غداً' : '📅 Appointment Tomorrow',
-        body: isArabic
-          ? `لديك موعد ${appt.specialty}${doctorInfo} غداً الساعة ${formatTime12(appt.time, isArabic)}`
-          : `You have a ${appt.specialty}${doctorInfo} appointment tomorrow at ${formatTime12(appt.time, isArabic)}`,
-        schedule: { at: dayBefore, allowWhileIdle: true },
-        sound: 'default',
-        smallIcon: 'ic_stat_dawaa',
-      });
+    const timeLabel = formatTime12(appt.time, isArabic);
+    const who = appt.doctorName ? (isArabic ? `د. ${appt.doctorName}` : `Dr. ${appt.doctorName}`) : '';
+    const what = [appt.specialty, who].filter(Boolean).join(' — ');
+    const where = appt.location ? `\n📍 ${appt.location}` : '';
+    const notes = appt.notes ? `\n📝 ${appt.notes}` : '';
+    const extra: NotificationExtra = { kind: 'appointment', route: '/appointments' };
+    const push = (suffix: string, at: Date, title: string, body: string, priority: number) => {
+      if (at.getTime() <= now.getTime()) return;
+      const id = stableId(appt.id, suffix);
+      scheduledIds.push(id);
+      notifications.push(base(id, title, body, { at, allowWhileIdle: true }, {
+        thread: THREAD.appointments, actionTypeId: ACTION_TYPE_APPT, extra,
+        summary: isArabic ? 'موعد' : 'appointment', priority,
+      }));
+    };
+
+    // a) Evening before, 8 PM
+    const dayBefore = new Date(apptDate);
+    dayBefore.setDate(dayBefore.getDate() - 1);
+    dayBefore.setHours(20, 0, 0, 0);
+    push('day-before', dayBefore,
+      isArabic ? `📅 غداً: موعد ${appt.specialty}` : `📅 Tomorrow: ${appt.specialty} appointment`,
+      isArabic
+        ? `${what}\n🕒 غداً الساعة ${timeLabel}${where}${notes}`
+        : `${what}\n🕒 Tomorrow at ${timeLabel}${where}${notes}`,
+      3);
+
+    // b) Morning of the day, for appointments after 11 AM
+    if (aH >= 11) {
+      const morning = new Date(apptDate);
+      morning.setHours(8, 0, 0, 0);
+      push('morning', morning,
+        isArabic ? `📌 اليوم: موعد ${appt.specialty} الساعة ${timeLabel}` : `📌 Today: ${appt.specialty} at ${timeLabel}`,
+        `${what}${where}${notes}`,
+        3);
     }
 
-    // User-chosen reminder (e.g. at time / 15 / 30 / 60 / 120 minutes before).
-    // Skipped when the choice is "1 day" since the day-before reminder above
-    // already covers it.
+    // c) User-chosen reminder (at time / 15 / 30 / 60 / 120 minutes before)
     const chosenMinutes = parseApptReminderMinutes(appt.reminderBefore || '120 minutes');
     if (chosenMinutes !== 1440) {
-      const chosenBefore = new Date(apptDate.getTime() - chosenMinutes * 60 * 1000);
-      if (chosenBefore.getTime() > now.getTime()) {
-        const chosenId = stableId(appt.id, 'chosen-before');
-        scheduledIds.push(chosenId);
-        const doctorInfo = appt.doctorName ? (isArabic ? ` - د. ${appt.doctorName}` : ` - Dr. ${appt.doctorName}`) : '';
-        const offsetLabel = getApptOffsetLabel(chosenMinutes, isArabic);
-        notifications.push({
-          id: chosenId,
-          title: isArabic ? `📅 موعدك ${offsetLabel}` : `📅 Appointment ${offsetLabel}`,
-          body: isArabic
-            ? `موعد ${appt.specialty}${doctorInfo} الساعة ${formatTime12(appt.time, isArabic)}`
-            : `${appt.specialty}${doctorInfo} appointment at ${formatTime12(appt.time, isArabic)}`,
-          schedule: { at: chosenBefore, allowWhileIdle: true },
-          sound: 'default',
-          smallIcon: 'ic_stat_dawaa',
-        });
-      }
+      const offsetLabel = getApptOffsetLabel(chosenMinutes, isArabic);
+      push('chosen-before', addMinutes(apptDate, -chosenMinutes),
+        chosenMinutes === 0
+          ? (isArabic ? `🏥 حان موعد ${appt.specialty} الآن` : `🏥 ${appt.specialty} appointment now`)
+          : (isArabic ? `🏥 موعد ${appt.specialty} ${offsetLabel}` : `🏥 ${appt.specialty} appointment ${offsetLabel}`),
+        isArabic
+          ? `${what}\n🕒 الساعة ${timeLabel}${where}`
+          : `${what}\n🕒 At ${timeLabel}${where}`,
+        2);
     }
   });
 
-  // Daily summary notification removed per user request
-
-  if (notifications.length > 0) {
-    await LocalNotifications.schedule({ notifications });
+  // ── Respect the iOS pending-notification limit: keep repeating reminders and
+  //    the soonest / most important one-shots.
+  let finalList = notifications;
+  if (finalList.length > IOS_PENDING_LIMIT) {
+    finalList = [...notifications]
+      .sort((a, b) => (a._at ?? 0) - (b._at ?? 0) || a._priority - b._priority)
+      .slice(0, IOS_PENDING_LIMIT);
   }
 
-  return scheduledIds.length;
+  if (finalList.length > 0) {
+    const clean = finalList.map(({ _priority, _at, ...n }) => n);
+    await LocalNotifications.schedule({ notifications: clean });
+  }
+
+  return finalList.length;
+}
+
+/** One-shot copy of a notification, `minutes` from now (used by Snooze). */
+export async function snoozeNotification(n: LocalNotificationSchema, minutes: number) {
+  const settings = store.getSettings();
+  const isArabic = settings.language === 'ar';
+  const at = addMinutes(new Date(), minutes);
+  const extra = n.extra as NotificationExtra | undefined;
+  const title = n.title.startsWith('⏰')
+    ? n.title
+    : `⏰ ${isArabic ? 'تذكير مؤجل' : 'Snoozed'}: ${n.title.replace(/^\S+\s/, '')}`;
+  const isMed = extra?.kind === 'dose';
+  await LocalNotifications.schedule({
+    notifications: [{
+      id: stableId(String(n.id), `snooze-${at.getTime()}`),
+      title,
+      body: n.body,
+      largeBody: n.body,
+      schedule: { at, allowWhileIdle: true },
+      sound: isMed ? MED_SOUND : 'default',
+      smallIcon: SMALL_ICON,
+      channelId: isMed ? MED_CHANNEL : GENERAL_CHANNEL,
+      threadIdentifier: n.threadIdentifier,
+      group: n.group,
+      actionTypeId: n.actionTypeId,
+      extra: isMed && extra && !extra.date ? { ...extra, date: ymd(new Date()) } : extra,
+    }],
+  });
+}
+
+let actionHandler: ((a: ActionPerformed) => void) | null = null;
+let actionListenerAdded = false;
+
+/**
+ * Register the handler for notification taps / buttons. Call once, as early as
+ * possible, so a cold launch from a notification button is not lost (the
+ * native plugin retains the event until a listener is attached).
+ */
+export async function registerNotificationActionHandler(handler: (a: ActionPerformed) => void) {
+  actionHandler = handler;
+  if (actionListenerAdded) return;
+  actionListenerAdded = true;
+  try {
+    await LocalNotifications.addListener('localNotificationActionPerformed', (a) => {
+      actionHandler?.(a);
+    });
+  } catch {
+    // web
+  }
 }
 
 export async function startNotificationLoop() {
@@ -525,12 +831,8 @@ export async function startNotificationLoop() {
   await scheduleMedicationNotifications();
 }
 
-/**
- * Cancel today's notification for a specific medication+time.
- * The daily repeating notification will be re-scheduled for tomorrow automatically
- * via the next call to scheduleMedicationNotifications (e.g. on app reload).
- */
-export async function cancelDoseNotification(medicationId: string, timeStr: string) {
+/** Re-plan reminders after a dose was logged (removes today's follow-ups). */
+export async function cancelDoseNotification(_medicationId: string, _timeStr: string) {
   try {
     await scheduleMedicationNotifications();
   } catch {
@@ -539,25 +841,17 @@ export async function cancelDoseNotification(medicationId: string, timeStr: stri
 }
 
 /**
- * Cancel ALL notifications for a medication (across all its time slots).
- * Call this when a medication is deleted so stale OS-scheduled reminders disappear.
+ * Remove reminders for a deleted medication by re-planning everything from
+ * the current medication list.
  */
-export async function cancelMedicationNotifications(medicationId: string, times: string[]) {
+export async function cancelMedicationNotifications(_medicationId: string, _times: string[]) {
   try {
-    const ids = times.map(t => ({ id: stableId(medicationId, t) }));
-    if (ids.length > 0) {
-      await LocalNotifications.cancel({ notifications: ids });
-    }
-    const idSet = new Set(ids.map(i => i.id));
-    scheduledIds = scheduledIds.filter(x => !idSet.has(x));
+    await scheduleMedicationNotifications();
   } catch {
     // ignore
   }
 }
 
-/**
- * Re-schedule a single dose notification (used when undoing a taken dose).
- */
 export async function rescheduleAllNotifications() {
   await scheduleMedicationNotifications();
 }
