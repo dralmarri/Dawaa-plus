@@ -55,7 +55,7 @@ const THREAD = {
 
 export type DoseSlot = { m: string; t: string };
 export type NotificationExtra = {
-  kind: 'dose' | 'measure' | 'appointment' | 'supply';
+  kind: 'dose' | 'measure' | 'appointment' | 'supply' | 'test';
   route?: string;
   doses?: DoseSlot[];
   date?: string; // yyyy-MM-dd for one-shot dose notifications
@@ -471,21 +471,33 @@ export async function scheduleMedicationNotifications() {
 
     const doseAtToday = atTime(now, timeStr)!;
     const notifyToday = addMinutes(doseAtToday, -reminderMinutes);
-    const id = stableId('daily', timeStr);
-    scheduledIds.push(id);
-
-    let schedule: Schedule;
-    if (allTakenToday && notifyToday.getTime() > now.getTime()) {
-      // Already logged ahead of time → start the repeating reminder tomorrow.
-      const tomorrow = addMinutes(notifyToday, 24 * 60);
-      schedule = { at: tomorrow, repeats: true, every: 'day', allowWhileIdle: true };
-    } else {
-      schedule = { on: { hour: notifyToday.getHours(), minute: notifyToday.getMinutes() }, allowWhileIdle: true };
-    }
-    notifications.push(base(id, title, body, schedule, {
+    const opts = {
       thread: THREAD.daily, medSound: true, actionTypeId: ACTION_TYPE_DOSE,
       extra: extraFor(), summary: isArabic ? 'تذكير دواء' : 'medication reminder', priority: 0,
-    }));
+    };
+    const hour = notifyToday.getHours();
+    const minute = notifyToday.getMinutes();
+
+    if (allTakenToday && notifyToday.getTime() > now.getTime()) {
+      // Already logged before today's reminder. iOS cannot start a calendar
+      // repeat "from tomorrow", so repeat weekly on every OTHER weekday and
+      // add a one-shot for this weekday next week (re-planned on every app open).
+      const todayWeekday = now.getDay() + 1; // Capacitor weekday: 1 = Sunday
+      for (let wd = 1; wd <= 7; wd++) {
+        if (wd === todayWeekday) continue;
+        const wid = stableId('daily', `${timeStr}-wd${wd}`);
+        scheduledIds.push(wid);
+        notifications.push(base(wid, title, body, { on: { weekday: wd, hour, minute }, allowWhileIdle: true }, opts));
+      }
+      const nid = stableId('daily', `${timeStr}-next-week`);
+      scheduledIds.push(nid);
+      notifications.push(base(nid, title, body, { at: addMinutes(notifyToday, 7 * 24 * 60), allowWhileIdle: true }, opts));
+    } else {
+      const id = stableId('daily', timeStr);
+      scheduledIds.push(id);
+      // Calendar trigger: fires every day at exactly this time.
+      notifications.push(base(id, title, body, { on: { hour, minute }, allowWhileIdle: true }, opts));
+    }
 
     // Follow-up 30 minutes after the dose time if it has not been logged.
     let followDate = new Date(now);
@@ -803,6 +815,43 @@ export async function snoozeNotification(n: LocalNotificationSchema, minutes: nu
       extra: isMed && extra && !extra.date ? { ...extra, date: ymd(new Date()) } : extra,
     }],
   });
+}
+
+/**
+ * Send a sample of the new medication reminder in a few seconds, so the user
+ * can see the design, hear the chime and try the buttons (long-press).
+ */
+export async function sendTestNotification(): Promise<boolean> {
+  const perm = await LocalNotifications.checkPermissions();
+  if (perm.display !== 'granted') {
+    const granted = await requestNotificationPermission();
+    if (!granted) return false;
+  }
+  await registerListeners();
+  const isArabic = store.getSettings().language === 'ar';
+  actionTypesLanguage = null;
+  await registerActionTypes(isArabic);
+
+  const meds = store.getMedications().filter(m => DAILY_FREQS.has(m.frequency)).slice(0, 3);
+  const lines = meds.length > 0
+    ? meds.map(m => `${FORM_EMOJI[m.form] || '💊'} ${medName(m)} — ${doseDetail(m, isArabic)}`)
+    : [isArabic ? '💊 دواء تجريبي — 1 حبة · بعد الأكل' : '💊 Sample medication — 1 pill · after meal'];
+  await LocalNotifications.schedule({
+    notifications: [{
+      id: 424242,
+      title: isArabic ? `💊 حان وقت أدويتك (${lines.length})` : `💊 Time for your medications (${lines.length})`,
+      body: `${lines.join('\n')}\n${isArabic ? 'إشعار تجريبي — اضغط مطولاً لرؤية الأزرار' : 'Test notification — long-press to see the buttons'}`,
+      schedule: { at: addMinutes(new Date(), 0.1), allowWhileIdle: true },
+      sound: MED_SOUND,
+      smallIcon: SMALL_ICON,
+      channelId: MED_CHANNEL,
+      threadIdentifier: THREAD.daily,
+      group: THREAD.daily,
+      actionTypeId: ACTION_TYPE_DOSE,
+      extra: { kind: 'test', route: '/' },
+    }],
+  });
+  return true;
 }
 
 let actionHandler: ((a: ActionPerformed) => void) | null = null;

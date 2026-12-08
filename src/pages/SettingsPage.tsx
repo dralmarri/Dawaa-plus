@@ -15,7 +15,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { supabase } from "@/integrations/supabase/client";
-import { requestNotificationPermission, scheduleMedicationNotifications, getPermissionStatus } from "@/lib/notifications";
+import { requestNotificationPermission, scheduleMedicationNotifications, getPermissionStatus, sendTestNotification } from "@/lib/notifications";
 
 import { toast } from "sonner";
 import type { AppSettings } from "@/types";
@@ -298,6 +298,20 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
                     <ChipSelector options={reminderLabels} value={reminderMap[settings.reminderBefore] || settings.reminderBefore}
                       onChange={(v) => update({ reminderBefore: reminderKeys[reminderLabels.indexOf(v)] || v })} />
                   </div>
+                )}
+                {settings.notifications && (
+                  <button
+                    onClick={async () => {
+                      const ok = await sendTestNotification();
+                      if (ok) {
+                        toast.success(isRTL ? "سيصلك إشعار تجريبي خلال ثوانٍ — أغلق التطبيق لتراه" : "A test notification will arrive in a few seconds — leave the app to see it");
+                      } else {
+                        toast.error(isRTL ? "يرجى السماح بالتنبيهات من إعدادات الجهاز" : "Please allow notifications in device settings");
+                      }
+                    }}
+                    className="w-full mt-3 py-2.5 rounded-xl border border-primary text-primary font-semibold text-sm">
+                    {isRTL ? "🔔 جرّب شكل الإشعار الجديد" : "🔔 Try the new notification"}
+                  </button>
                 )}
               </div>
 
