@@ -55,7 +55,7 @@ const THREAD = {
 
 export type DoseSlot = { m: string; t: string };
 export type NotificationExtra = {
-  kind: 'dose' | 'measure' | 'appointment' | 'supply' | 'test';
+  kind: 'dose' | 'measure' | 'appointment' | 'supply';
   route?: string;
   doses?: DoseSlot[];
   date?: string; // yyyy-MM-dd for one-shot dose notifications
@@ -815,43 +815,6 @@ export async function snoozeNotification(n: LocalNotificationSchema, minutes: nu
       extra: isMed && extra && !extra.date ? { ...extra, date: ymd(new Date()) } : extra,
     }],
   });
-}
-
-/**
- * Send a sample of the new medication reminder in a few seconds, so the user
- * can see the design, hear the chime and try the buttons (long-press).
- */
-export async function sendTestNotification(): Promise<boolean> {
-  const perm = await LocalNotifications.checkPermissions();
-  if (perm.display !== 'granted') {
-    const granted = await requestNotificationPermission();
-    if (!granted) return false;
-  }
-  await registerListeners();
-  const isArabic = store.getSettings().language === 'ar';
-  actionTypesLanguage = null;
-  await registerActionTypes(isArabic);
-
-  const meds = store.getMedications().filter(m => DAILY_FREQS.has(m.frequency)).slice(0, 3);
-  const lines = meds.length > 0
-    ? meds.map(m => `${FORM_EMOJI[m.form] || '💊'} ${medName(m)} — ${doseDetail(m, isArabic)}`)
-    : [isArabic ? '💊 دواء تجريبي — 1 حبة · بعد الأكل' : '💊 Sample medication — 1 pill · after meal'];
-  await LocalNotifications.schedule({
-    notifications: [{
-      id: 424242,
-      title: isArabic ? `💊 حان وقت أدويتك (${lines.length})` : `💊 Time for your medications (${lines.length})`,
-      body: `${lines.join('\n')}\n${isArabic ? 'إشعار تجريبي — اضغط مطولاً لرؤية الأزرار' : 'Test notification — long-press to see the buttons'}`,
-      schedule: { at: addMinutes(new Date(), 0.1), allowWhileIdle: true },
-      sound: MED_SOUND,
-      smallIcon: SMALL_ICON,
-      channelId: MED_CHANNEL,
-      threadIdentifier: THREAD.daily,
-      group: THREAD.daily,
-      actionTypeId: ACTION_TYPE_DOSE,
-      extra: { kind: 'test', route: '/' },
-    }],
-  });
-  return true;
 }
 
 let actionHandler: ((a: ActionPerformed) => void) | null = null;

@@ -20,9 +20,29 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
+/**
+ * Read the saved session synchronously so the app can open straight away.
+ * supabase.auth.getSession() waits for a network token refresh when the
+ * access token has expired (e.g. first open of the day), which kept the
+ * launch spinner up for seconds. The real session check still runs below
+ * and signs the user out if the saved session is no longer valid.
+ */
+function readStoredUser(): User | null {
+  try {
+    const url = import.meta.env.VITE_SUPABASE_URL ?? "https://egpuemmwipjdmngioniz.supabase.co";
+    const ref = new URL(url).hostname.split(".")[0];
+    const raw = localStorage.getItem(`sb-${ref}-auth-token`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return (parsed?.user as User) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState<User | null>(() => readStoredUser());
+  const [loading, setLoading] = useState(() => readStoredUser() === null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

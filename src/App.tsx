@@ -18,17 +18,17 @@ import {
 import AuthPage from "@/pages/AuthPage";
 import LanguageSelectionPage from "@/pages/LanguageSelectionPage";
 import HomePage from "@/pages/HomePage";
-import MedicationsPage from "@/pages/MedicationsPage";
-import AddMedicationPage from "@/pages/AddMedicationPage";
-import HistoryPage from "@/pages/HistoryPage";
-import SettingsPage from "@/pages/SettingsPage";
-import EmergencyContactPage from "@/pages/EmergencyContactPage";
-import TermsOfUsePage from "@/pages/TermsOfUsePage";
-import PrivacyPolicyPage from "@/pages/PrivacyPolicyPage";
-import ResetPasswordPage from "@/pages/ResetPasswordPage";
-import ContactUsPage from "@/pages/ContactUsPage";
-import EmailConfirmedPage from "@/pages/EmailConfirmedPage";
-import NotFound from "@/pages/NotFound";
+const MedicationsPage = lazy(() => import("@/pages/MedicationsPage"));
+const AddMedicationPage = lazy(() => import("@/pages/AddMedicationPage"));
+const HistoryPage = lazy(() => import("@/pages/HistoryPage"));
+const SettingsPage = lazy(() => import("@/pages/SettingsPage"));
+const EmergencyContactPage = lazy(() => import("@/pages/EmergencyContactPage"));
+const TermsOfUsePage = lazy(() => import("@/pages/TermsOfUsePage"));
+const PrivacyPolicyPage = lazy(() => import("@/pages/PrivacyPolicyPage"));
+const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
+const ContactUsPage = lazy(() => import("@/pages/ContactUsPage"));
+const EmailConfirmedPage = lazy(() => import("@/pages/EmailConfirmedPage"));
+const NotFound = lazy(() => import("@/pages/NotFound"));
 import ScrollToTop from "@/components/ScrollToTop";
 
 // Lazy-load heavy pages (contain jspdf / html2canvas / pdf.js — ~930 KB)

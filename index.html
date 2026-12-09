@@ -18,10 +18,17 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="دواء+">
     <meta name="twitter:description" content="تطبيق دواء+ لإدارة الأدوية ومواعيد الجرعات وقياسات ضغط الدم والمواعيد الطبية">
+    <style>
+      /* Shown instantly by the WebView while the app's JavaScript loads,
+         matching the native launch screen so there is no blank white gap. */
+      html, body { margin: 0; background: #ffffff; }
+      #boot-splash { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #ffffff; }
+      #boot-splash img { width: 130px; height: 130px; border-radius: 28px; }
+    </style>
 </head>
 
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="boot-splash"><img src="/app-icon.png" alt="" /></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
