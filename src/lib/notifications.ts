@@ -32,6 +32,8 @@ const MED_SOUND = 'dawaa_chime.wav';
 const MED_CHANNEL = 'dawaa-medications';
 const GENERAL_CHANNEL = 'dawaa-general';
 const SMALL_ICON = 'ic_stat_dawaa';
+const HINT_AR = '👆 اضغط مطولاً للتأكيد أو التأجيل';
+const HINT_EN = '👆 Long-press to confirm or snooze';
 
 export const ACTION_TYPE_DOSE = 'DAWAA_DOSE';
 const ACTION_TYPE_MEASURE = 'DAWAA_MEASURE';
@@ -177,7 +179,7 @@ function medName(med: Medication): string {
 }
 
 /** "1 pill · after meal" */
-function doseDetail(med: Medication, isArabic: boolean): string {
+export function doseDetail(med: Medication, isArabic: boolean): string {
   const qty = med.dosage > 0 ? med.dosage : 1;
   if (isArabic && med.form === 'Pills' && qty === 2) {
     const meal = mealLabel(med.mealRelation, true);
@@ -463,8 +465,8 @@ export async function scheduleMedicationNotifications() {
     }
     const header = isArabic ? `جرعة الساعة ${timeLabel}` : `${timeLabel} dose`;
     const body = single
-      ? `${doseDetail(single, isArabic)}\n${header}`
-      : `${lines.join('\n')}\n${header}`;
+      ? `${doseDetail(single, isArabic)}\n${header}\n${isArabic ? HINT_AR : HINT_EN}`
+      : `${lines.join('\n')}\n${header}\n${isArabic ? HINT_AR : HINT_EN}`;
 
     const extraFor = (date?: string): NotificationExtra => ({ kind: 'dose', route: '/', doses, date });
     const allTakenToday = doses.every(d => isHandled(todayStr, d.m, d.t));
@@ -514,7 +516,7 @@ export async function scheduleMedicationNotifications() {
       const names = pendingMeds.map(m => medName(m)).join(isArabic ? '، ' : ', ');
       notifications.push(base(fid,
         isArabic ? `⚠️ لم تسجّل جرعة ${timeLabel} بعد` : `⚠️ ${timeLabel} dose not logged yet`,
-        isArabic ? `هل أخذت: ${names}؟\nاضغط مطولاً على الإشعار لتسجيلها.` : `Did you take: ${names}?\nLong-press to log it.`,
+        isArabic ? `هل أخذت: ${names}؟\n${HINT_AR}` : `Did you take: ${names}?\n${HINT_EN}`,
         { at: followAt, allowWhileIdle: true },
         {
           thread: THREAD.daily, medSound: true, actionTypeId: ACTION_TYPE_DOSE,
@@ -594,8 +596,8 @@ export async function scheduleMedicationNotifications() {
         push('dose', addMinutes(doseAt, -reminderMinutes),
           isArabic ? `${emoji} الآن: ${noun} ${name}` : `${emoji} Now: ${name} ${noun}`,
           isArabic
-            ? `${noun} ${freq} — ${detail}\nالموعد ${timeLabel}. اضغط مطولاً لتسجيلها.`
-            : `${freq} ${noun} — ${detail}\nDue at ${timeLabel}. Long-press to log it.`,
+            ? `${noun} ${freq} — ${detail}\nالموعد ${timeLabel}\n${HINT_AR}`
+            : `${freq} ${noun} — ${detail}\nDue at ${timeLabel}\n${HINT_EN}`,
           true, 1 + occIdx);
 
         // d) Follow-ups until it is logged
@@ -603,8 +605,8 @@ export async function scheduleMedicationNotifications() {
           push(`follow-${i}`, addMinutes(doseAt, mins),
             isArabic ? `⚠️ لم تسجّل ${noun} ${name} اليوم` : `⚠️ ${name} ${noun} not logged today`,
             isArabic
-              ? `كان موعدها الساعة ${timeLabel} (${noun} ${freq}). إن أخذتها اضغط «تم أخذها».`
-              : `It was due at ${timeLabel} (${freq} ${noun}). If you took it, tap "Taken".`,
+              ? `كان موعدها الساعة ${timeLabel} (${noun} ${freq}).\n${HINT_AR}`
+              : `It was due at ${timeLabel} (${freq} ${noun}).\n${HINT_EN}`,
             true, 2 + occIdx);
         });
       });

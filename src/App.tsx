@@ -30,6 +30,7 @@ const ContactUsPage = lazy(() => import("@/pages/ContactUsPage"));
 const EmailConfirmedPage = lazy(() => import("@/pages/EmailConfirmedPage"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 import ScrollToTop from "@/components/ScrollToTop";
+import DosePromptDialog from "@/components/DosePromptDialog";
 
 // Lazy-load heavy pages (contain jspdf / html2canvas / pdf.js — ~930 KB)
 const BloodPressurePage = lazy(() => import("@/pages/BloodPressurePage"));
@@ -216,6 +217,7 @@ const AppRoutes = () => {
       </Routes>
     </div>
     {isLoggedIn && <BottomNav />}
+    <DosePromptDialog />
     </>
     </Suspense>
   );
