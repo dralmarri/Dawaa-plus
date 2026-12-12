@@ -1,0 +1,51 @@
+name: iOS → TestFlight
+
+# Builds Dawaa+ and uploads it to App Store Connect (TestFlight). Manual only.
+# It never submits for App Review (see scripts/asc.mjs submit).
+# The usual release path is the owner's Mac with the same script; this is the
+# fallback when the Mac is not available.
+#
+# Secrets: ASC_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID (must be an Admin API key,
+# because automatic distribution signing is refused for App Manager keys).
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: 'Upload to TestFlight (off = build and sign only, as a check)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  testflight:
+    name: Build and upload to TestFlight
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          umask 077
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+
+      - name: Build and upload
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/asc.p8
+          OUT_DIR: ${{ runner.temp }}/builds
+        run: scripts/ios-release.sh ${{ inputs.upload && '--upload' || '' }}
+
+      - name: Remove API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc.p8"

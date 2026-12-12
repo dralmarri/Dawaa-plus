@@ -213,7 +213,7 @@ Screenshots are saved to `/mnt/documents/appstore-screenshots/iphone-6.5/` and `
 
 ## 🆔 App Identifiers
 
-- **Bundle ID:** `com.dawaaplus.app`
+- **Bundle ID:** `dev.a0.apps.mymeds539`
 - **App Name:** Dawaa+
 - **Display Name:** Dawaa+
 

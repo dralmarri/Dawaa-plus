@@ -1,0 +1,6 @@
+• All-new notifications: medications grouped by dose time, with Taken / Snooze / Skip buttons
+• Clearer reminders for non-daily medications, richer appointment, measurement and stock alerts, and a custom chime
+• Refill all your chronic medications at once when you collect a prescription
+• Stock now goes down by the actual dose quantity
+• Print your medication list or share it as a PDF
+• Faster app launch and general improvements
