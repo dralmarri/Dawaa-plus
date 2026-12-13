@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import type { Tables } from "@/integrations/supabase/types";
+import type { Tables, Json } from "@/integrations/supabase/types";
 import type { Medication, BloodPressureReading, Appointment, LabTest, DoseRecord, AppSettings } from "@/types";
 
 // The generated Supabase types predate some columns added later via
@@ -19,7 +19,13 @@ type SettingsRow = Tables<"user_settings"> & {
 // ── Helper: convert camelCase ↔ snake_case ──────────────────────
 
 function toMedRow(uid: string, m: Medication) {
+  // The two newer columns are sent only when used, so saving keeps working
+  // on a database that has not had the 20261213 migration yet.
+  const extra: { days_of_week?: Json; application_site?: string } = {};
+  if (m.daysOfWeek?.length) extra.days_of_week = m.daysOfWeek as unknown as Json;
+  if (m.applicationSite) extra.application_site = m.applicationSite;
   return {
+    ...extra,
     id: m.id, user_id: uid, name: m.name, form: m.form, dosage: m.dosage,
     concentration: m.concentration || null, frequency: m.frequency,
     times: JSON.stringify(m.times), start_date: m.startDate || null,
@@ -48,6 +54,11 @@ function fromMedRow(r: Tables<"medications">): Medication {
     initialStock: r.initial_stock ? Number(r.initial_stock) : undefined,
     imageUrl: r.image_url || undefined,
     expiryDate: r.expiry_date || undefined,
+    daysOfWeek: (() => {
+      const d = safeParse<number[] | null>(r.days_of_week, null);
+      return Array.isArray(d) && d.length ? d : undefined;
+    })(),
+    applicationSite: (r.application_site || undefined) as Medication["applicationSite"],
     createdAt: r.created_at,
   };
 }

@@ -2,6 +2,7 @@ import { store } from './store';
 import { format, differenceInDays, differenceInMonths, parseISO, addDays } from 'date-fns';
 import { cancelDoseNotification, rescheduleAllNotifications } from './notifications';
 import type { DoseRecord, Medication } from '@/types';
+import { AS_NEEDED } from './medDisplay';
 
 /** Units used by one dose (e.g. 2 pills). Falls back to 1 for missing/invalid dosage. */
 export function doseUnits(med: Medication): number {
@@ -11,9 +12,16 @@ export function doseUnits(med: Medication): number {
 /**
  * Check if a medication is scheduled for today based on its frequency and startDate.
  */
-function isMedScheduledToday(frequency: string, startDate?: string): boolean {
+function isMedScheduledToday(med: Medication): boolean {
+  const { frequency, startDate } = med;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+
+  if (frequency === AS_NEEDED) return false;
+  if (frequency === 'Specific days') {
+    // Older entries saved without days keep their old every-day behaviour.
+    return med.daysOfWeek?.length ? med.daysOfWeek.includes(today.getDay()) : true;
+  }
 
   if (['Once daily', 'Twice daily', 'Three times daily', 'Four times daily', 'Every X hours'].includes(frequency)) {
     return true;
@@ -92,7 +100,7 @@ export function generateTodayDoses(): DoseRecord[] {
   );
 
   medications.forEach(med => {
-    if (!isMedScheduledToday(med.frequency, med.startDate)) return;
+    if (!isMedScheduledToday(med)) return;
 
     // Skip expired temporary medications
     if (!med.isChronic && med.durationDays && med.createdAt) {

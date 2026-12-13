@@ -6,6 +6,7 @@ import type { AppSettings, Medication } from "@/types";
 import { formatTimes } from "@/lib/time";
 import { diseaseOptions } from "@/lib/profile";
 import appIcon from "@/assets/app-icon.png";
+import { formatQty } from "@/lib/medDisplay";
 
 export interface MedListLabels {
   formMap: Record<string, string>;
@@ -104,7 +105,7 @@ function buildHTML(
             ${m.concentration ? `<span style="font-size:15px;font-weight:bold;color:#15803d;">${esc(L.formatConcentration(m.concentration))}</span>` : ""}
           </div>
           ${grid([
-            [T.dose, `${esc(m.dosage)} ${esc(formName)}`],
+            [T.dose, `${esc(formatQty(m.dosage))} ${esc(formName)}`],
             [T.freq, esc(L.freqMap[m.frequency] || m.frequency)],
             [T.times, esc(formatTimes(m.times || [], isRTL, " · "))],
             [T.meal, esc(L.mealMap[m.mealRelation] || m.mealRelation)],

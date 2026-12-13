@@ -1,3 +1,8 @@
+export type ApplicationSite =
+  | 'Right eye' | 'Left eye' | 'Both eyes'
+  | 'Right ear' | 'Left ear' | 'Both ears'
+  | 'Nose' | 'Mouth' | 'Skin';
+
 export interface Medication {
   id: string;
   name: string;
@@ -6,6 +11,10 @@ export interface Medication {
   concentration?: string;
   frequency: string;
   times: string[];
+  /** For "Specific days": weekdays, 0 = Sunday … 6 = Saturday. */
+  daysOfWeek?: number[];
+  /** Where a drop, ointment, cream, gel or spray is used. */
+  applicationSite?: ApplicationSite;
   startDate?: string;
   isChronic: boolean;
   durationDays?: number;

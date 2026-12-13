@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import type { DoseRecord } from "@/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatTime12 } from "@/lib/time";
+import { doseAmount } from "@/lib/medDisplay";
 
 // Helper: classify a HH:mm time into morning/noon/evening with icon + label
 function getTimeOfDay(time: string, isRTL: boolean) {
@@ -193,7 +194,7 @@ const HomePage = () => {
             <div className="flex-1 min-w-0">
               <p className="font-bold text-foreground truncate">{nextDose.medicationName}</p>
               <p className="text-sm text-muted-foreground">
-                {nextDoseMed ? `${nextDoseMed.dosage} ${nextDoseMed.form}` : ""}
+                {nextDoseMed ? doseAmount(nextDoseMed, isRTL) : ""}
               </p>
               {minsLeft > 0 && minsLeft < 24 * 60 && (
                 <p className="text-xs text-primary font-medium mt-0.5">
@@ -432,7 +433,7 @@ const DosesDialog = ({
                     <div className="flex-1 min-w-0">
                       <p className="font-bold text-foreground truncate">{dose.medicationName}</p>
                       <p className="text-sm text-muted-foreground">
-                        {med ? `${med.dosage} ${med.form}` : ""}
+                        {med ? doseAmount(med, isRTL) : ""}
                       </p>
                     </div>
                   </div>

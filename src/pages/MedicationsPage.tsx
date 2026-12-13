@@ -12,6 +12,7 @@ import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import RefillDialog from "@/components/RefillDialog";
 import { formatConcentration } from "@/lib/concentration";
+import { AS_NEEDED, doseAmount, formatQty, siteLabel, weekdaysLabel } from "@/lib/medDisplay";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -44,6 +45,7 @@ const MedicationsPage = () => {
     "Once daily": t.onceDaily, "Twice daily": t.twiceDaily, "Three times daily": t.threeTimesDaily,
     "Four times daily": t.fourTimesDaily, "Every X hours": t.everyXHours, "Specific days": t.specificDays,
     "Every week": t.everyWeek, "Every 2 weeks": t.every2Weeks, "Every month": t.everyMonth,
+    [AS_NEEDED]: t.asNeeded,
   };
   const mealMap: Record<string, string> = {
     "No preference": t.noPreference, "Before meal": t.beforeMeal, "After meal": t.afterMeal, "With meal": t.withMeal,
@@ -162,11 +164,20 @@ const MedicationsPage = () => {
                         )}
                       </h3>
                       <p className="text-sm text-muted-foreground">
-                        {med.form} · {med.dosage} · {med.frequency}
+                        {[
+                          formMap[med.form] || med.form,
+                          doseAmount(med, isRTL),
+                          siteLabel(med.applicationSite, isRTL),
+                          med.frequency === "Specific days" && med.daysOfWeek?.length
+                            ? weekdaysLabel(med.daysOfWeek, isRTL)
+                            : freqMap[med.frequency] || med.frequency,
+                        ].filter(Boolean).join(" · ")}
                       </p>
-                      <p className="text-sm text-muted-foreground">
-                        {t.times}: {formatTimes(med.times, isRTL)}
-                      </p>
+                      {med.times.length > 0 && (
+                        <p className="text-sm text-muted-foreground">
+                          {t.times}: {formatTimes(med.times, isRTL)}
+                        </p>
+                      )}
                       {(() => {
                         const dosesPerCycle = med.times.length;
                         let twoMonthSupply: number;
@@ -174,6 +185,7 @@ const MedicationsPage = () => {
                           case "Every week": twoMonthSupply = dosesPerCycle * 8; break;
                           case "Every 2 weeks": twoMonthSupply = dosesPerCycle * 4; break;
                           case "Every month": twoMonthSupply = dosesPerCycle * 2; break;
+                          case "Specific days": twoMonthSupply = dosesPerCycle * (med.daysOfWeek?.length || 7) * 9; break;
                           default: twoMonthSupply = dosesPerCycle * 60; break;
                         }
                         twoMonthSupply *= med.dosage > 0 ? med.dosage : 1;
@@ -185,7 +197,7 @@ const MedicationsPage = () => {
                           <div className="mt-1">
                             <div className="flex items-center justify-between mb-1">
                               <span className="text-xs text-muted-foreground">{t.stock}</span>
-                              <span className={`text-sm font-bold ${colorClass}`}>{med.stock} ({pct100}%)</span>
+                              <span className={`text-sm font-bold ${colorClass}`}>{formatQty(med.stock)} ({pct100}%)</span>
                             </div>
                             <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
                               <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${pct100}%` }} />
@@ -304,12 +316,20 @@ const MedicationsPage = () => {
 
               <div className="bg-muted/40 rounded-2xl divide-y divide-border">
                 <DetailRow label={t.form} value={formMap[detailMed.form] || detailMed.form} />
-                <DetailRow label={t.dosage} value={`${detailMed.dosage} ${formMap[detailMed.form] || detailMed.form}`} />
+                <DetailRow label={t.dosage} value={doseAmount(detailMed, isRTL)} />
+                {detailMed.applicationSite && (
+                  <DetailRow label={t.applicationSite} value={siteLabel(detailMed.applicationSite, isRTL)} />
+                )}
                 {detailMed.concentration && (
                   <DetailRow label={t.concentration} value={formatConcentration(detailMed.concentration, isRTL)} />
                 )}
                 <DetailRow label={t.frequency} value={freqMap[detailMed.frequency] || detailMed.frequency} />
-                <DetailRow label={t.times} value={formatTimes(detailMed.times, isRTL, " · ")} />
+                {detailMed.frequency === "Specific days" && !!detailMed.daysOfWeek?.length && (
+                  <DetailRow label={t.whichDays} value={weekdaysLabel(detailMed.daysOfWeek, isRTL)} />
+                )}
+                {detailMed.times.length > 0 && (
+                  <DetailRow label={t.times} value={formatTimes(detailMed.times, isRTL, " · ")} />
+                )}
                 <DetailRow label={t.mealRelation} value={mealMap[detailMed.mealRelation] || detailMed.mealRelation} />
                 <DetailRow
                   label={t.usageType}
@@ -320,7 +340,7 @@ const MedicationsPage = () => {
                 {detailMed.startDate && (
                   <DetailRow label={t.startDate} value={format(parseISO(detailMed.startDate), "dd MMM yyyy", { locale: isRTL ? ar : undefined })} />
                 )}
-                <DetailRow label={t.stock} value={`${detailMed.stock} ${formMap[detailMed.form] || detailMed.form}`} />
+                <DetailRow label={t.stock} value={`${formatQty(detailMed.stock)} ${formMap[detailMed.form] || detailMed.form}`} />
                 {detailMed.expiryDate && (
                   <DetailRow label={isRTL ? "تاريخ انتهاء الصلاحية" : "Expiry Date"} value={format(parseISO(detailMed.expiryDate), "dd MMM yyyy", { locale: isRTL ? ar : undefined })} />
                 )}

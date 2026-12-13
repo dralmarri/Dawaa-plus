@@ -15,6 +15,7 @@ export function refillAmount(med: Medication, days: number): number {
     case "Every week": doses = Math.ceil(days / 7) * dosesPerDay; break;
     case "Every 2 weeks": doses = Math.ceil(days / 14) * dosesPerDay; break;
     case "Every month": doses = Math.ceil(days / 30) * dosesPerDay; break;
+    case "Specific days": doses = Math.ceil((days * (med.daysOfWeek?.length || 7)) / 7) * dosesPerDay; break;
     default: doses = days * dosesPerDay; break;
   }
   return Math.ceil(doses * dose);
