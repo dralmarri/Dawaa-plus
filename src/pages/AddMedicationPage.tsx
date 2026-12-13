@@ -2,14 +2,13 @@ import { useState, useRef, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
 import { ArrowLeft, Check, AlertCircle, CheckCircle2 } from "lucide-react";
-import ChipSelector from "@/components/ChipSelector";
+import SelectField from "@/components/SelectField";
 import MedicationImageUpload from "@/components/MedicationImageUpload";
 import { store } from "@/lib/store";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { searchMedications, isKnownMedication } from "@/lib/medications-db";
 import { scheduleMedicationNotifications } from "@/lib/notifications";
 import type { Medication } from "@/types";
-import { formatTimes } from "@/lib/time";
 
 interface MedNameProps {
   name: string;
@@ -127,8 +126,6 @@ const AddMedicationPage = () => {
   const editingMedication = editId ? store.getMedications().find((m) => m.id === editId) : null;
 
   const { t, isRTL } = useLanguage();
-  const [step, setStep] = useState(1);
-  const totalSteps = 3;
 
   const [name, setName] = useState("");
   const [form, setForm] = useState<Medication["form"]>("Pills");
@@ -182,11 +179,17 @@ const AddMedicationPage = () => {
     Injection: t.injection,
     Drops: t.drops,
     Cream: t.cream,
+    Ointment: t.ointment,
     Inhaler: t.inhaler,
     Patches: t.patches,
+    Gel: t.gel,
+    Spray: t.spray,
+    Suppository: t.suppository,
+    Sachet: t.sachet,
+    Effervescent: t.effervescent,
+    Lozenge: t.lozenge,
   };
   const formOptions = Object.keys(formsMap);
-  const formLabels = Object.values(formsMap);
 
   const freqMap: Record<string, string> = {
     "Once daily": t.onceDaily,
@@ -200,7 +203,6 @@ const AddMedicationPage = () => {
     "Every month": t.everyMonth,
   };
   const freqOptions = Object.keys(freqMap);
-  const freqLabels = Object.values(freqMap);
 
   const mealMap: Record<string, string> = {
     "No preference": t.noPreference,
@@ -209,9 +211,6 @@ const AddMedicationPage = () => {
     "With meal": t.withMeal,
   };
   const mealOptions = Object.keys(mealMap);
-  const mealLabels = Object.values(mealMap);
-
-  const stepLabels = [t.basicInfo, t.frequency, t.confirm];
 
   const isNonDaily = ["Every week", "Every 2 weeks", "Every month"].includes(frequency);
 
@@ -273,133 +272,88 @@ const AddMedicationPage = () => {
     }
     navigate("/medications");
   };
-  const canNext = () => {
-    if (step === 1) return name.trim().length > 0;
-    return true;
-  };
+  const canSave = name.trim().length > 0;
+
+  const inputCls =
+    "w-full px-4 py-3 rounded-xl border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring";
 
   return (
     <div className="min-h-screen flex flex-col max-w-lg mx-auto overflow-x-hidden">
       <div className="sticky top-0 z-40 bg-background safe-top flex items-center px-4 pt-4 pb-2 border-b border-border/50 shadow-sm">
-        <button onClick={() => (step > 1 ? setStep(step - 1) : navigate(-1))} className="text-foreground">
+        <button onClick={() => navigate(-1)} className="text-foreground" aria-label={t.cancel}>
           <ArrowLeft className={`w-6 h-6 ${isRTL ? "rotate-180" : ""}`} />
         </button>
         <h1 className="text-xl font-bold text-foreground mx-auto">{editingMedication ? (isRTL ? "تعديل الدواء" : "Edit Medication") : t.addMedication}</h1>
         <div className="w-6" />
       </div>
 
-      <div className="px-4 mb-2">
-        <div className="flex gap-2 mb-1">
-          {Array.from({ length: totalSteps }).map((_, i) => (
-            <div key={i} className={`h-1 flex-1 rounded-full ${i < step ? "bg-primary" : "bg-border"}`} />
-          ))}
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {step}/{totalSteps} — {stepLabels[step - 1]}
-        </p>
-      </div>
-
-      <div className="flex-1 px-4 py-4 overflow-y-auto">
-        {step === 1 && (
-          <div className="space-y-5">
-            <MedicationNameInput name={name} setName={setName} t={t} />
-            <div>
-              <label className="text-base font-bold text-foreground block mb-2">{t.form}</label>
-              <ChipSelector
-                options={formLabels}
-                value={formsMap[form]}
-                onChange={(v) => {
-                  const key = formOptions[formLabels.indexOf(v)];
-                  setForm(key as Medication["form"]);
-                }}
-              />
-            </div>
+      <div className="flex-1 px-4 py-4 space-y-6">
+        {/* ── Basic info ── */}
+        <section className="space-y-5">
+          <h2 className="text-sm font-bold text-primary">{t.basicInfo}</h2>
+          <MedicationNameInput name={name} setName={setName} t={t} />
+          <div>
+            <label className="text-base font-bold text-foreground block mb-2">{t.form}</label>
+            <SelectField
+              value={form}
+              onChange={(v) => setForm(v as Medication["form"])}
+              options={formOptions.map((k) => ({ value: k, label: formsMap[k] }))}
+              isRTL={isRTL}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-base font-bold text-foreground block mb-2">{t.dosage}</label>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                 <input
                   type="number"
                   min={1}
+                  inputMode="numeric"
                   value={dosage}
                   onChange={(e) => setDosage(Number(e.target.value))}
-                  className="w-24 px-4 py-3 rounded-xl border border-border bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className={`${inputCls} min-w-0`}
                 />
-                <span className="text-sm text-muted-foreground px-3 py-2 bg-accent rounded-lg">{formsMap[form]}</span>
+                <span className="text-xs text-muted-foreground px-2 py-2 bg-accent rounded-lg whitespace-nowrap">{formsMap[form]}</span>
               </div>
             </div>
             <div>
               <label className="text-base font-bold text-foreground block mb-2">{t.concentration}</label>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                 <input
                   type="text"
                   value={concentration}
                   onChange={(e) => setConcentration(e.target.value)}
                   placeholder="e.g. 500"
-                  className="w-32 px-4 py-3 rounded-xl border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className={`${inputCls} min-w-0`}
                 />
-                <span className="text-sm text-muted-foreground px-3 py-2 bg-accent rounded-lg">{t.concentrationUnit}</span>
+                <span className="text-xs text-muted-foreground px-2 py-2 bg-accent rounded-lg whitespace-nowrap">{t.concentrationUnit}</span>
               </div>
-            </div>
-            <div>
-              <label className="text-base font-bold text-foreground block mb-2">{t.currentStock}</label>
-              <div className="flex items-center gap-3">
-                <input
-                  type="number"
-                  min={0}
-                  value={stock}
-                  onChange={(e) => setStock(Number(e.target.value))}
-                  onFocus={(e) => e.target.select()}
-                  className="flex-1 px-4 py-3 rounded-xl border border-border bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                />
-                <span className="text-sm text-muted-foreground px-3 py-2 bg-accent rounded-lg">{formsMap[form]}</span>
-              </div>
-              <p className="text-sm text-muted-foreground mt-2">{t.stockAlert}</p>
-            </div>
-            <MedicationImageUpload imageUrl={imageUrl} onChange={setImageUrl} />
-            <div>
-              <label className="text-base font-bold text-foreground block mb-2">
-                {isRTL ? "تاريخ انتهاء الصلاحية (اختياري)" : "Expiry Date (optional)"}
-              </label>
-              <p className="text-sm text-muted-foreground mb-2">
-                {isRTL ? "سيتم تنبيهك قبل 30 يوماً من الانتهاء" : "You'll be alerted 30 days before expiry"}
-              </p>
-              <input
-                type="date"
-                value={expiryDate}
-                onChange={(e) => setExpiryDate(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl border border-border bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              />
             </div>
           </div>
-        )}
+        </section>
 
-        {step === 2 && (
-          <div className="space-y-5">
+        {/* ── Schedule ── */}
+        <section className="space-y-5 pt-2 border-t border-border/60">
+          <h2 className="text-sm font-bold text-primary pt-4">{t.scheduleSection}</h2>
+          <div>
+            <label className="text-base font-bold text-foreground block mb-2">{t.frequency}</label>
+            <SelectField
+              value={frequency}
+              onChange={setFrequency}
+              options={freqOptions.map((k) => ({ value: k, label: freqMap[k] }))}
+              isRTL={isRTL}
+            />
+          </div>
+          {isNonDaily && (
             <div>
-              <label className="text-base font-bold text-foreground block mb-2">{t.frequency}</label>
-              <ChipSelector
-                options={freqLabels}
-                value={freqMap[frequency]}
-                onChange={(v) => {
-                  const key = freqOptions[freqLabels.indexOf(v)];
-                  setFrequency(key);
-                }}
-              />
+              <label className="text-base font-bold text-foreground block mb-2">{t.startDate}</label>
+              <p className="text-sm text-muted-foreground mb-2">{t.startDateDesc}</p>
+              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputCls} />
             </div>
-            {isNonDaily && (
-              <div>
-                <label className="text-base font-bold text-foreground block mb-2">{t.startDate}</label>
-                <p className="text-sm text-muted-foreground mb-2">{t.startDateDesc}</p>
-                <input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl border border-border bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                />
-              </div>
-            )}
-            <div>
-              <label className="text-base font-bold text-foreground block mb-2">{t.times}</label>
+          )}
+          <div>
+            <label className="text-base font-bold text-foreground block mb-2">{t.times}</label>
+            <div className={times.length > 1 ? "grid grid-cols-2 gap-2" : ""}>
               {times.map((tVal, i) => (
                 <input
                   key={i}
@@ -410,119 +364,111 @@ const AddMedicationPage = () => {
                     n[i] = e.target.value;
                     setTimes(n);
                   }}
-                  className="w-full px-4 py-3 rounded-xl border border-border bg-card text-foreground mb-2 focus:outline-none focus:ring-2 focus:ring-ring"
+                  className={inputCls}
                 />
               ))}
             </div>
+          </div>
+          <div>
+            <label className="text-base font-bold text-foreground block mb-2">{t.mealRelation}</label>
+            <SelectField
+              value={mealRelation}
+              onChange={(v) => setMealRelation(v as Medication["mealRelation"])}
+              options={mealOptions.map((k) => ({ value: k, label: mealMap[k] }))}
+              isRTL={isRTL}
+            />
+          </div>
+          <div>
+            <label className="text-base font-bold text-foreground block mb-2">{t.usageType}</label>
+            <SelectField
+              value={isChronic ? "chronic" : "temporary"}
+              onChange={(v) => setIsChronic(v === "chronic")}
+              options={[
+                { value: "chronic", label: t.chronic },
+                { value: "temporary", label: t.temporary },
+              ]}
+              isRTL={isRTL}
+            />
+            <p className="text-xs text-muted-foreground mt-1">{isChronic ? t.chronicDesc : t.temporaryDesc}</p>
+          </div>
+          {!isChronic && (
             <div>
-              <label className="text-base font-bold text-foreground block mb-2">{t.mealRelation}</label>
-              <ChipSelector
-                options={mealLabels}
-                value={mealMap[mealRelation]}
-                onChange={(v) => {
-                  const key = mealOptions[mealLabels.indexOf(v)];
-                  setMealRelation(key as Medication["mealRelation"]);
-                }}
-              />
-            </div>
-            {/* Chronic / Temporary */}
-            <div>
-              <label className="text-base font-bold text-foreground block mb-2">{t.usageType}</label>
-              <div className="flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsChronic(true)}
-                  className={`flex-1 py-3 rounded-xl border text-sm font-bold transition-colors ${isChronic ? "bg-primary text-primary-foreground border-primary" : "bg-card text-foreground border-border"}`}
-                >
-                  {t.chronic}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsChronic(false)}
-                  className={`flex-1 py-3 rounded-xl border text-sm font-bold transition-colors ${!isChronic ? "bg-primary text-primary-foreground border-primary" : "bg-card text-foreground border-border"}`}
-                >
-                  {t.temporary}
-                </button>
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">{isChronic ? t.chronicDesc : t.temporaryDesc}</p>
-            </div>
-            {!isChronic && (
-              <div>
-                <label className="text-base font-bold text-foreground block mb-2">{t.duration}</label>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="number"
-                    min={1}
-                    value={durationDays}
-                    onChange={(e) => setDurationDays(Number(e.target.value))}
-                    className="w-24 px-4 py-3 rounded-xl border border-border bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+              <label className="text-base font-bold text-foreground block mb-2">{t.duration}</label>
+              <div className="flex items-center gap-3">
+                <input
+                  type="number"
+                  min={1}
+                  inputMode="numeric"
+                  value={durationDays}
+                  onChange={(e) => setDurationDays(Number(e.target.value))}
+                  className={`${inputCls} w-24 shrink-0`}
+                />
+                <div className="flex-1">
+                  <SelectField
+                    value={durationUnit}
+                    onChange={(v) => setDurationUnit(v as "days" | "weeks" | "months")}
+                    options={(["days", "weeks", "months"] as const).map((u) => ({ value: u, label: t[u] }))}
+                    isRTL={isRTL}
                   />
-                  <div className="flex gap-1">
-                    {(['days', 'weeks', 'months'] as const).map((u) => (
-                      <button
-                        key={u}
-                        type="button"
-                        onClick={() => setDurationUnit(u)}
-                        className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${durationUnit === u ? "bg-primary text-primary-foreground" : "bg-accent text-muted-foreground"}`}
-                      >
-                        {t[u]}
-                      </button>
-                    ))}
-                  </div>
                 </div>
               </div>
-            )}
-            <div>
-              <label className="text-base font-bold text-foreground block mb-2">{t.notes}</label>
-              <textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder={t.notes + "..."}
-                rows={3}
-                className="w-full px-4 py-3 rounded-xl border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring resize-none"
-              />
             </div>
-          </div>
-        )}
+          )}
+        </section>
 
-        {step === 3 && (
+        {/* ── Stock & details ── */}
+        <section className="space-y-5 pt-2 border-t border-border/60">
+          <h2 className="text-sm font-bold text-primary pt-4">{t.stockDetailsSection}</h2>
           <div>
-            <h2 className="text-xl font-bold text-foreground text-center mb-6">{t.confirm}</h2>
-            {imageUrl && (
-              <div className="w-full h-40 rounded-2xl overflow-hidden mb-4 border border-border">
-                <img src={imageUrl} alt={name} className="w-full h-full object-cover" />
-              </div>
-            )}
-            <div className="bg-card rounded-2xl border border-border p-5 space-y-3">
-              <div className="flex justify-between"><span className="text-muted-foreground">{t.medicationName}</span><span className="font-bold text-foreground flex items-center gap-1">{name} <Check className="w-4 h-4 text-primary" /></span></div>
-              <div className="flex justify-between"><span className="text-muted-foreground">{t.form}</span><span className="font-bold text-foreground">{formsMap[form]}</span></div>
-              <div className="flex justify-between"><span className="text-muted-foreground">{t.dosage}</span><span className="font-bold text-foreground">{dosage} {formsMap[form]}</span></div>
-              {concentration && <div className="flex justify-between"><span className="text-muted-foreground">{t.concentration}</span><span className="font-bold text-foreground">{concentration} {t.concentrationUnit}</span></div>}
-              <div className="flex justify-between"><span className="text-muted-foreground">{t.frequency}</span><span className="font-bold text-foreground">{freqMap[frequency]}</span></div>
-              {isNonDaily && <div className="flex justify-between"><span className="text-muted-foreground">{t.startDate}</span><span className="font-bold text-foreground">{startDate}</span></div>}
-              <div className="flex justify-between"><span className="text-muted-foreground">{t.times}</span><span className="font-bold text-foreground">{formatTimes(times, isRTL)}</span></div>
-              <div className="flex justify-between"><span className="text-muted-foreground">{t.usageType}</span><span className="font-bold text-foreground">{isChronic ? t.chronic : `${t.temporary} — ${durationDays} ${t[durationUnit]}`}</span></div>
-              <div className="flex justify-between"><span className="text-muted-foreground">{t.stock}</span><span className="font-bold text-foreground">{stock} {formsMap[form]}</span></div>
+            <label className="text-base font-bold text-foreground block mb-2">{t.currentStock}</label>
+            <div className="flex items-center gap-3">
+              <input
+                type="number"
+                min={0}
+                inputMode="numeric"
+                value={stock}
+                onChange={(e) => setStock(Number(e.target.value))}
+                onFocus={(e) => e.target.select()}
+                className={`${inputCls} flex-1`}
+              />
+              <span className="text-sm text-muted-foreground px-3 py-2 bg-accent rounded-lg">{formsMap[form]}</span>
             </div>
+            <p className="text-sm text-muted-foreground mt-2">{t.stockAlert}</p>
           </div>
-        )}
+          <div>
+            <label className="text-base font-bold text-foreground block mb-2">
+              {isRTL ? "تاريخ انتهاء الصلاحية (اختياري)" : "Expiry Date (optional)"}
+            </label>
+            <p className="text-sm text-muted-foreground mb-2">
+              {isRTL ? "سيتم تنبيهك قبل 30 يوماً من الانتهاء" : "You'll be alerted 30 days before expiry"}
+            </p>
+            <input type="date" value={expiryDate} onChange={(e) => setExpiryDate(e.target.value)} className={inputCls} />
+          </div>
+          <MedicationImageUpload imageUrl={imageUrl} onChange={setImageUrl} />
+          <div>
+            <label className="text-base font-bold text-foreground block mb-2">{t.notes}</label>
+            <textarea
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder={t.notes + "..."}
+              rows={3}
+              className={`${inputCls} resize-none`}
+            />
+          </div>
+        </section>
       </div>
 
-      <div className="px-4 pt-2 flex gap-3 pb-[calc(env(safe-area-inset-bottom)+6.5rem)]">
-        {step > 1 && (
-          <button
-            onClick={() => setStep(step - 1)}
-            className="flex-1 py-4 rounded-2xl border border-border bg-card text-foreground font-bold text-lg"
-          >
-            {t.previous}
-          </button>
+      <div className="sticky bottom-0 z-30 bg-background border-t border-border/50 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+6.5rem)]">
+        {!canSave && (
+          <p className="text-xs text-muted-foreground text-center mb-2">{t.medicationName} *</p>
         )}
         <button
-          onClick={() => (step < totalSteps ? setStep(step + 1) : handleSave())}
-          disabled={!canNext()}
-          className="flex-1 py-4 rounded-2xl bg-primary text-primary-foreground font-bold text-lg disabled:opacity-50"
+          onClick={handleSave}
+          disabled={!canSave}
+          className="w-full py-4 rounded-2xl bg-primary text-primary-foreground font-bold text-lg disabled:opacity-50 flex items-center justify-center gap-2"
         >
-          {step < totalSteps ? t.next : t.save}
+          <Check className="w-5 h-5" />
+          {t.save}
         </button>
       </div>
     </div>

@@ -36,7 +36,8 @@ const MedicationsPage = () => {
 
   const formMap: Record<string, string> = {
     Pills: t.pills, Capsules: t.capsules, Liquid: t.liquid, Injection: t.injection,
-    Drops: t.drops, Cream: t.cream, Inhaler: t.inhaler, Patches: t.patches,
+    Drops: t.drops, Cream: t.cream, Ointment: t.ointment, Inhaler: t.inhaler, Patches: t.patches,
+    Gel: t.gel, Spray: t.spray, Suppository: t.suppository, Sachet: t.sachet, Effervescent: t.effervescent, Lozenge: t.lozenge,
   };
   const freqMap: Record<string, string> = {
     "Once daily": t.onceDaily, "Twice daily": t.twiceDaily, "Three times daily": t.threeTimesDaily,

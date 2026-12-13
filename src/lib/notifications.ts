@@ -134,7 +134,8 @@ function stableId(key: string, suffix: string): number {
 
 const FORM_EMOJI: Record<string, string> = {
   Pills: '💊', Capsules: '💊', Liquid: '🥄', Injection: '💉',
-  Drops: '💧', Cream: '🧴', Inhaler: '🌬️', Patches: '🩹',
+  Drops: '💧', Cream: '🧴', Ointment: '🧴', Inhaler: '🌬️', Patches: '🩹',
+  Gel: '🧴', Spray: '💨', Suppository: '💊', Sachet: '🥄', Effervescent: '🥤', Lozenge: '🍬',
 };
 
 function formUnit(form: string, qty: number, isArabic: boolean): string {
@@ -147,8 +148,15 @@ function formUnit(form: string, qty: number, isArabic: boolean): string {
       case 'Injection': return many ? 'إبر' : 'إبرة';
       case 'Drops': return many ? 'قطرات' : 'قطرة';
       case 'Cream': return 'دهان';
+      case 'Ointment': return 'دهان';
       case 'Inhaler': return many ? 'بخات' : 'بخة';
       case 'Patches': return many ? 'لصقات' : 'لصقة';
+      case 'Gel': return 'دهان';
+      case 'Spray': return many ? 'بخات' : 'بخة';
+      case 'Suppository': return many ? 'تحاميل' : 'تحميلة';
+      case 'Sachet': return many ? 'أكياس' : 'كيس';
+      case 'Effervescent': return many ? 'أقراص' : 'قرص';
+      case 'Lozenge': return many ? 'أقراص' : 'قرص';
       default: return '';
     }
   }
@@ -159,8 +167,15 @@ function formUnit(form: string, qty: number, isArabic: boolean): string {
     case 'Injection': return many ? 'injections' : 'injection';
     case 'Drops': return many ? 'drops' : 'drop';
     case 'Cream': return 'application';
+    case 'Ointment': return 'application';
     case 'Inhaler': return many ? 'puffs' : 'puff';
     case 'Patches': return many ? 'patches' : 'patch';
+    case 'Gel': return 'application';
+    case 'Spray': return many ? 'sprays' : 'spray';
+    case 'Suppository': return many ? 'suppositories' : 'suppository';
+    case 'Sachet': return many ? 'sachets' : 'sachet';
+    case 'Effervescent': return many ? 'tablets' : 'tablet';
+    case 'Lozenge': return many ? 'lozenges' : 'lozenge';
     default: return '';
   }
 }
