@@ -5,13 +5,17 @@ import { ArrowLeft, Check, AlertCircle, CheckCircle2 } from "lucide-react";
 import SelectField from "@/components/SelectField";
 import {
   unitsForForm, unitLabel, parseConcentration, serializeConcentration, isValidConcentrationValue,
+  normalizeNumber,
 } from "@/lib/concentration";
+import {
+  AS_NEEDED, WEEKDAYS, INTERVAL_HOURS, buildIntervalTimes, deriveIntervalHours, sitesForForm, siteLabel, formUnit,
+} from "@/lib/medDisplay";
 import MedicationImageUpload from "@/components/MedicationImageUpload";
 import { store } from "@/lib/store";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { searchMedications, isKnownMedication } from "@/lib/medications-db";
 import { scheduleMedicationNotifications } from "@/lib/notifications";
-import type { Medication } from "@/types";
+import type { ApplicationSite, Medication } from "@/types";
 
 interface MedNameProps {
   name: string;
@@ -132,7 +136,11 @@ const AddMedicationPage = () => {
 
   const [name, setName] = useState("");
   const [form, setForm] = useState<Medication["form"]>("Pills");
-  const [dosage, setDosage] = useState(1);
+  // Kept as text so "0.5" or "½" can be typed.
+  const [dosageText, setDosageText] = useState("1");
+  const [intervalHours, setIntervalHours] = useState(8);
+  const [daysOfWeek, setDaysOfWeek] = useState<number[]>([]);
+  const [applicationSite, setApplicationSite] = useState<ApplicationSite | "">("");
   const [frequency, setFrequency] = useState("Once daily");
   const [times, setTimes] = useState(["08:00"]);
   const [mealRelation, setMealRelation] = useState<Medication["mealRelation"]>("No preference");
@@ -153,7 +161,10 @@ const AddMedicationPage = () => {
     if (!editingMedication) return;
     setName(editingMedication.name);
     setForm(editingMedication.form);
-    setDosage(editingMedication.dosage);
+    setDosageText(String(editingMedication.dosage || 1));
+    setDaysOfWeek(editingMedication.daysOfWeek ?? []);
+    setApplicationSite(editingMedication.applicationSite ?? "");
+    if (editingMedication.frequency === "Every X hours") setIntervalHours(deriveIntervalHours(editingMedication.times));
     const parsed = parseConcentration(editingMedication.concentration);
     setConcentration(parsed.value);
     if (parsed.unit) {
@@ -215,6 +226,7 @@ const AddMedicationPage = () => {
     "Every week": t.everyWeek,
     "Every 2 weeks": t.every2Weeks,
     "Every month": t.everyMonth,
+    [AS_NEEDED]: t.asNeeded,
   };
   const freqOptions = Object.keys(freqMap);
 
@@ -227,6 +239,13 @@ const AddMedicationPage = () => {
   const mealOptions = Object.keys(mealMap);
 
   const isNonDaily = ["Every week", "Every 2 weeks", "Every month"].includes(frequency);
+  const isInterval = frequency === "Every X hours";
+  const isSpecificDays = frequency === "Specific days";
+  const isAsNeeded = frequency === AS_NEEDED;
+  const siteOptions = sitesForForm(form);
+
+  const dosageValue = Number(normalizeNumber(dosageText.replace("½", ".5").replace("¼", ".25")));
+  const dosageValid = Number.isFinite(dosageValue) && dosageValue > 0;
 
   // Auto-adjust times array length based on frequency
   useEffect(() => {
@@ -239,6 +258,15 @@ const AddMedicationPage = () => {
       "Every 2 weeks": ["08:00"],
       "Every month": ["08:00"],
     };
+    if (frequency === "Every X hours") {
+      setTimes((prev) => buildIntervalTimes(prev[0] ?? "08:00", intervalHours));
+      return;
+    }
+    if (frequency === AS_NEEDED) return;
+    if (frequency === "Specific days") {
+      setTimes((prev) => (prev.length ? prev.slice(0, 4) : ["08:00"]));
+      return;
+    }
     const target = defaults[frequency];
     if (!target) return;
     setTimes((prev) => {
@@ -247,6 +275,7 @@ const AddMedicationPage = () => {
       const next = target.map((d, i) => prev[i] ?? d);
       return next;
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frequency]);
 
   const computedDurationDays = durationUnit === 'weeks' ? durationDays * 7 : durationUnit === 'months' ? durationDays * 30 : durationDays;
@@ -256,12 +285,14 @@ const AddMedicationPage = () => {
       id: editingMedication?.id || crypto.randomUUID(),
       name,
       form,
-      dosage,
+      dosage: dosageValid ? dosageValue : 1,
       concentration: keepLegacyConcentration
         ? legacyConcentration ?? undefined
         : serializeConcentration(concentration, concentrationUnit),
       frequency,
-      times,
+      times: isAsNeeded ? [] : times,
+      daysOfWeek: isSpecificDays ? [...daysOfWeek].sort((a, b) => a - b) : undefined,
+      applicationSite: applicationSite && siteOptions.includes(applicationSite) ? applicationSite : undefined,
       startDate: isNonDaily ? startDate : undefined,
       isChronic,
       durationDays: isChronic ? undefined : computedDurationDays,
@@ -290,7 +321,8 @@ const AddMedicationPage = () => {
   };
   const keepLegacyConcentration = legacyConcentration !== null && concentration === legacyConcentration;
   const concentrationValid = keepLegacyConcentration || isValidConcentrationValue(concentration);
-  const canSave = name.trim().length > 0 && concentrationValid;
+  const daysValid = !isSpecificDays || daysOfWeek.length > 0;
+  const canSave = name.trim().length > 0 && concentrationValid && dosageValid && daysValid;
 
   const allowedUnits = unitsForForm(form);
   const unitOptions = (allowedUnits.includes(concentrationUnit as never)
@@ -302,7 +334,18 @@ const AddMedicationPage = () => {
     setForm(next);
     const units = unitsForForm(next);
     if (!units.includes(concentrationUnit as never)) setConcentrationUnit(units[0]);
+    if (applicationSite && !sitesForForm(next).includes(applicationSite)) setApplicationSite("");
   };
+
+  const toggleDay = (day: number) =>
+    setDaysOfWeek((prev) => (prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]));
+
+  const changeInterval = (hours: number) => {
+    setIntervalHours(hours);
+    setTimes((prev) => buildIntervalTimes(prev[0] ?? "08:00", hours));
+  };
+
+  const unitWord = formUnit(form, dosageValid ? dosageValue : 1, isRTL) || formsMap[form];
 
   const inputCls =
     "w-full px-4 py-3 rounded-xl border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring";
@@ -335,16 +378,49 @@ const AddMedicationPage = () => {
             <label className="text-base font-bold text-foreground block mb-2">{t.dosage}</label>
             <div className="flex items-center gap-3">
               <input
-                type="number"
-                min={1}
-                inputMode="numeric"
-                value={dosage}
-                onChange={(e) => setDosage(Number(e.target.value))}
-                className={`${inputCls} w-24 shrink-0`}
+                type="text"
+                inputMode="decimal"
+                value={dosageText}
+                onChange={(e) => setDosageText(e.target.value)}
+                aria-invalid={!dosageValid}
+                className={`${inputCls} w-24 shrink-0 ${dosageValid ? "" : "border-destructive focus:ring-destructive/30"}`}
               />
-              <span className="text-sm text-muted-foreground px-3 py-2 bg-accent rounded-lg">{formsMap[form]}</span>
+              <span className="text-sm text-muted-foreground px-3 py-2 bg-accent rounded-lg">{unitWord}</span>
+              {(form === "Pills" || form === "Effervescent") && (
+                <div className="flex gap-1.5">
+                  {[["0.5", "½"], ["0.25", "¼"], ["1.5", "1½"]].map(([v, l]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setDosageText(v)}
+                      className={`px-2.5 py-1.5 rounded-lg border text-sm ${dosageText === v ? "border-primary bg-primary/10 text-primary" : "border-border text-foreground"}`}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
+            <p className={`text-xs mt-1 ${dosageValid ? "text-muted-foreground" : "text-destructive"}`}>
+              {isRTL ? "لنصف حبة اكتب 0.5 ولربع حبة 0.25" : "For half a tablet type 0.5, for a quarter 0.25"}
+            </p>
           </div>
+          {siteOptions.length > 0 && (
+            <div>
+              <label className="text-base font-bold text-foreground block mb-2">
+                {t.applicationSite} {isRTL ? "(اختياري)" : "(optional)"}
+              </label>
+              <SelectField
+                value={applicationSite}
+                onChange={(v) => setApplicationSite(v as ApplicationSite | "")}
+                options={[
+                  { value: "", label: isRTL ? "غير محدد" : "Not set" },
+                  ...siteOptions.map((st) => ({ value: st, label: siteLabel(st, isRTL) })),
+                ]}
+                isRTL={isRTL}
+              />
+            </div>
+          )}
           <div>
             <label className="text-base font-bold text-foreground block mb-2">
               {t.concentration} {isRTL ? "(اختياري)" : "(optional)"}
@@ -402,6 +478,82 @@ const AddMedicationPage = () => {
               <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputCls} />
             </div>
           )}
+          {isSpecificDays && (
+            <div>
+              <label className="text-base font-bold text-foreground block mb-2">{t.whichDays}</label>
+              <div className="grid grid-cols-7 gap-1.5">
+                {WEEKDAYS.map((w) => {
+                  const on = daysOfWeek.includes(w.day);
+                  return (
+                    <button
+                      key={w.day}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggleDay(w.day)}
+                      className={`py-2 rounded-lg border text-xs font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-foreground"}`}
+                    >
+                      {isRTL ? w.ar : w.en}
+                    </button>
+                  );
+                })}
+              </div>
+              {!daysValid && (
+                <p className="text-xs text-destructive mt-1">{isRTL ? "اختر يوماً واحداً على الأقل" : "Pick at least one day"}</p>
+              )}
+            </div>
+          )}
+          {isSpecificDays && (
+            <div>
+              <label className="text-base font-bold text-foreground block mb-2">{t.dosesPerDay}</label>
+              <SelectField
+                value={String(times.length || 1)}
+                onChange={(v) => {
+                  const n = Number(v);
+                  const defaults = ["08:00", "20:00", "14:00", "22:00"];
+                  setTimes((prev) => Array.from({ length: n }, (_, i) => prev[i] ?? defaults[i]));
+                }}
+                options={["1", "2", "3", "4"].map((n) => ({ value: n, label: n }))}
+                isRTL={isRTL}
+              />
+            </div>
+          )}
+          {isInterval && (
+            <div>
+              <label className="text-base font-bold text-foreground block mb-2">{t.everyHowManyHours}</label>
+              <SelectField
+                value={String(intervalHours)}
+                onChange={(v) => changeInterval(Number(v))}
+                options={INTERVAL_HOURS.map((h) => ({
+                  value: String(h),
+                  label: isRTL ? `كل ${h} ساعات` : `Every ${h} hours`,
+                }))}
+                isRTL={isRTL}
+              />
+            </div>
+          )}
+          {isInterval && (
+            <div>
+              <label className="text-base font-bold text-foreground block mb-2">{t.firstDoseTime}</label>
+              <input
+                type="time"
+                value={times[0] ?? "08:00"}
+                onChange={(e) => setTimes(buildIntervalTimes(e.target.value, intervalHours))}
+                className={inputCls}
+              />
+              <p className="text-xs text-muted-foreground mt-1">
+                {isRTL ? "مواعيد اليوم: " : "Today's times: "}
+                {times.join(isRTL ? "، " : ", ")}
+              </p>
+            </div>
+          )}
+          {isAsNeeded && (
+            <p className="text-sm text-muted-foreground bg-accent rounded-xl px-4 py-3">
+              {isRTL
+                ? "لن تصلك تذكيرات لهذا الدواء، ولن يظهر في جدول اليوم."
+                : "No reminders for this one, and it stays off today's schedule."}
+            </p>
+          )}
+          {!isInterval && !isAsNeeded && (
           <div>
             <label className="text-base font-bold text-foreground block mb-2">{t.times}</label>
             <div className={times.length > 1 ? "grid grid-cols-2 gap-2" : ""}>
@@ -420,6 +572,7 @@ const AddMedicationPage = () => {
               ))}
             </div>
           </div>
+          )}
           <div>
             <label className="text-base font-bold text-foreground block mb-2">{t.mealRelation}</label>
             <SelectField
@@ -512,7 +665,13 @@ const AddMedicationPage = () => {
       <div className="sticky bottom-0 z-30 bg-background border-t border-border/50 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+6.5rem)]">
         {!canSave && (
           <p className="text-xs text-muted-foreground text-center mb-2">
-            {!name.trim() ? `${t.medicationName} *` : isRTL ? "صحّح التركيز للحفظ" : "Fix the strength to save"}
+            {!name.trim()
+              ? `${t.medicationName} *`
+              : !dosageValid
+                ? isRTL ? "صحّح الجرعة للحفظ" : "Fix the dose to save"
+                : !daysValid
+                  ? isRTL ? "اختر أيام الدواء للحفظ" : "Pick the days to save"
+                  : isRTL ? "صحّح التركيز للحفظ" : "Fix the strength to save"}
           </p>
         )}
         <button

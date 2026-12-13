@@ -164,7 +164,9 @@ export type Database = {
       medications: {
         Row: {
           concentration: string | null
+          application_site: string | null
           created_at: string
+          days_of_week: Json | null
           dosage: number
           duration_days: number | null
           expiry_date: string | null
@@ -184,7 +186,9 @@ export type Database = {
         }
         Insert: {
           concentration?: string | null
+          application_site?: string | null
           created_at?: string
+          days_of_week?: Json | null
           dosage?: number
           duration_days?: number | null
           expiry_date?: string | null
@@ -204,7 +208,9 @@ export type Database = {
         }
         Update: {
           concentration?: string | null
+          application_site?: string | null
           created_at?: string
+          days_of_week?: Json | null
           dosage?: number
           duration_days?: number | null
           expiry_date?: string | null

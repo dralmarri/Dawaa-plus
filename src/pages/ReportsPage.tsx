@@ -13,6 +13,7 @@ import UserProfileDialog from "@/components/UserProfileDialog";
 import { countProfileFilled, PROFILE_TOTAL, diseaseOptions } from "@/lib/profile";
 import { toast } from "sonner";
 import { formatTime12, formatTimes } from "@/lib/time";
+import { formatQty } from "@/lib/medDisplay";
 
 const ReportsPage = () => {
   const { isRTL } = useLanguage();
@@ -137,7 +138,7 @@ const ReportsPage = () => {
           </tr></thead>
           <tbody>${meds.map((m) => `<tr>
             ${td(m.name)}
-            ${td(`${m.dosage} ${formatConcentration(m.concentration, isRTL)}`)}
+            ${td(`${formatQty(m.dosage)} ${formatConcentration(m.concentration, isRTL)}`)}
             ${td(tr(m.frequency))}
             ${td(formatTimes(m.times, isRTL))}
             ${td(m.mealRelation)}

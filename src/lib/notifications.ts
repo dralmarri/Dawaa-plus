@@ -9,6 +9,7 @@ import { store } from './store';
 import type { Medication, Appointment } from '@/types';
 import { formatConcentration } from "@/lib/concentration";
 import { formatTime12 } from "@/lib/time";
+import { formUnit, formatQty, siteLabel, AS_NEEDED } from "@/lib/medDisplay";
 
 // ─────────────────────────────────────────────────────────────────────────
 // Notification design (Dec 2026 redesign)
@@ -139,48 +140,6 @@ const FORM_EMOJI: Record<string, string> = {
   Gel: '🧴', Spray: '💨', Suppository: '💊', Sachet: '🥄', Effervescent: '🥤', Lozenge: '🍬',
 };
 
-function formUnit(form: string, qty: number, isArabic: boolean): string {
-  const many = qty !== 1;
-  if (isArabic) {
-    switch (form) {
-      case 'Pills': return qty === 1 ? 'حبة' : qty === 2 ? 'حبتان' : 'حبات';
-      case 'Capsules': return many ? 'كبسولات' : 'كبسولة';
-      case 'Liquid': return 'مل';
-      case 'Injection': return many ? 'إبر' : 'إبرة';
-      case 'Drops': return many ? 'قطرات' : 'قطرة';
-      case 'Cream': return 'دهان';
-      case 'Ointment': return 'دهان';
-      case 'Inhaler': return many ? 'بخات' : 'بخة';
-      case 'Patches': return many ? 'لصقات' : 'لصقة';
-      case 'Gel': return 'دهان';
-      case 'Spray': return many ? 'بخات' : 'بخة';
-      case 'Suppository': return many ? 'تحاميل' : 'تحميلة';
-      case 'Sachet': return many ? 'أكياس' : 'كيس';
-      case 'Effervescent': return many ? 'أقراص' : 'قرص';
-      case 'Lozenge': return many ? 'أقراص' : 'قرص';
-      default: return '';
-    }
-  }
-  switch (form) {
-    case 'Pills': return many ? 'pills' : 'pill';
-    case 'Capsules': return many ? 'capsules' : 'capsule';
-    case 'Liquid': return 'ml';
-    case 'Injection': return many ? 'injections' : 'injection';
-    case 'Drops': return many ? 'drops' : 'drop';
-    case 'Cream': return 'application';
-    case 'Ointment': return 'application';
-    case 'Inhaler': return many ? 'puffs' : 'puff';
-    case 'Patches': return many ? 'patches' : 'patch';
-    case 'Gel': return 'application';
-    case 'Spray': return many ? 'sprays' : 'spray';
-    case 'Suppository': return many ? 'suppositories' : 'suppository';
-    case 'Sachet': return many ? 'sachets' : 'sachet';
-    case 'Effervescent': return many ? 'tablets' : 'tablet';
-    case 'Lozenge': return many ? 'lozenges' : 'lozenge';
-    default: return '';
-  }
-}
-
 function mealLabel(meal: Medication['mealRelation'], isArabic: boolean): string {
   switch (meal) {
     case 'Before meal': return isArabic ? 'قبل الأكل' : 'before meal';
@@ -199,10 +158,12 @@ function medName(med: Medication): string {
 export function doseDetail(med: Medication, isArabic: boolean): string {
   const qty = med.dosage > 0 ? med.dosage : 1;
   if (isArabic && med.form === 'Pills' && qty === 2) {
-    const meal = mealLabel(med.mealRelation, true);
-    return meal ? `حبتان · ${meal}` : 'حبتان';
+    return ['حبتان', siteLabel(med.applicationSite, true), mealLabel(med.mealRelation, true)]
+      .filter(Boolean).join(' · ');
   }
-  const parts = [`${qty} ${formUnit(med.form, qty, isArabic)}`.trim()];
+  const parts = [`${formatQty(qty)} ${formUnit(med.form, qty, isArabic)}`.trim()];
+  const site = siteLabel(med.applicationSite, isArabic);
+  if (site) parts.push(site);
   const meal = mealLabel(med.mealRelation, isArabic);
   if (meal) parts.push(meal);
   return parts.join(' · ');
@@ -219,6 +180,9 @@ function intervalLabel(frequency: string, isArabic: boolean): string {
     case 'Every month':
     case 'monthly':
       return isArabic ? 'شهرية' : 'monthly';
+    case 'Specific days':
+    case 'specific_days':
+      return isArabic ? 'في أيام محددة' : 'on set days';
     default:
       return isArabic ? 'مجدولة' : 'scheduled';
   }
@@ -248,7 +212,12 @@ function isTemporaryMedicationExpired(med: Medication, date: Date): boolean {
 
 function isMedicationScheduledOnDate(med: Medication, date: Date): boolean {
   if (isTemporaryMedicationExpired(med, date)) return false;
+  if (med.frequency === AS_NEEDED) return false;
   if (DAILY_FREQS.has(med.frequency)) return true;
+  if (med.frequency === 'Specific days' || med.frequency === 'specific_days') {
+    // Older entries saved without days keep their old every-day behaviour.
+    return med.daysOfWeek?.length ? med.daysOfWeek.includes(date.getDay()) : true;
+  }
   if (!med.startDate) return false;
 
   const target = new Date(date);
@@ -544,7 +513,7 @@ export async function scheduleMedicationNotifications() {
   });
 
   // ════════════ 2) Interval medications (weekly / 2 weeks / monthly) ════════════
-  const intervalMeds = medications.filter(m => !DAILY_FREQS.has(m.frequency));
+  const intervalMeds = medications.filter(m => !DAILY_FREQS.has(m.frequency) && m.frequency !== AS_NEEDED);
   intervalMeds.forEach(med => {
     const emoji = FORM_EMOJI[med.form] || '💊';
     const noun = doseNoun(med, isArabic);
@@ -687,7 +656,7 @@ export async function scheduleMedicationNotifications() {
     const stockId = 9999;
     scheduledIds.push(stockId);
     const lines = lowStockMeds.map(m =>
-      `• ${medName(m)} — ${isArabic ? 'متبقي' : 'left'} ${m.stock} ${formUnit(m.form, m.stock, isArabic)}`);
+      `• ${medName(m)} — ${isArabic ? 'متبقي' : 'left'} ${formatQty(m.stock)} ${formUnit(m.form, m.stock, isArabic)}`);
     notifications.push(base(stockId,
       isArabic
         ? (lowStockMeds.length === 1 ? `📦 ${medName(lowStockMeds[0])} قارب على النفاد` : `📦 ${lowStockMeds.length} أدوية قاربت على النفاد`)
