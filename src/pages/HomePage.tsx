@@ -8,7 +8,8 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { toast } from "sonner";
 import type { DoseRecord } from "@/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { formatTime12 } from "@/lib/time";
+import { formatTime12, formatDate } from "@/lib/time";
+import { currentEscalation, escalationMessage, escalationUrl, markEscalationHandled } from "@/lib/escalation";
 import { doseAmount } from "@/lib/medDisplay";
 
 // Helper: classify a HH:mm time into morning/noon/evening with icon + label
@@ -33,6 +34,7 @@ const HomePage = () => {
   const { t, isRTL } = useLanguage();
   const [todayDoses, setTodayDoses] = useState<DoseRecord[]>([]);
   const [dialogFilter, setDialogFilter] = useState<"scheduled" | "taken" | "missed" | null>(null);
+  const [dismissedEscalation, setDismissedEscalation] = useState<string | null>(null);
 
 
   useEffect(() => {
@@ -99,6 +101,10 @@ const HomePage = () => {
     await markDoseMissed(id);
     setTodayDoses(generateTodayDoses());
   };
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const escalation = useMemo(() => currentEscalation(), [todayDoses]);
+  const emergencyContact = store.getSettings().emergencyContact;
 
   const quickLinks = [
     { label: t.medications, icon: Pill, path: "/medications", color: "text-primary" },
@@ -168,9 +174,42 @@ const HomePage = () => {
           <p className="text-2xl font-bold text-foreground truncate">
             {isRTL ? `أهلاً، ${displayName} 👋` : `Hello, ${displayName} 👋`}
           </p>
-          <p className="text-sm text-muted-foreground mt-1">{format(new Date(), "EEEE, d MMMM yyyy")}</p>
+          <p className="text-sm text-muted-foreground mt-1">{formatDate(new Date(), "EEEE, d MMMM yyyy", isRTL)}</p>
         </div>
       </div>
+
+      {/* Missed-dose alert: the user chooses whether to message their emergency contact */}
+      {escalation && escalation.key !== dismissedEscalation && emergencyContact && (
+        <div className="mb-5 rounded-2xl border border-destructive/40 bg-destructive/5 p-4">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" />
+            <p className="font-semibold text-foreground text-sm leading-relaxed">
+              {isRTL
+                ? `فوّتّ جرعتين متتاليتين من ${escalation.medNames.join("، ")}.`
+                : `You missed 2 doses in a row of ${escalation.medNames.join(", ")}.`}
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 mt-3">
+            <button
+              onClick={() => {
+                const msg = escalationMessage(emergencyContact, escalation.medNames, store.getSettings().userName, isRTL);
+                markEscalationHandled(escalation.key);
+                setDismissedEscalation(escalation.key);
+                window.open(escalationUrl(emergencyContact, msg), "_blank");
+              }}
+              className="rounded-xl bg-destructive text-destructive-foreground py-2.5 font-semibold text-sm"
+            >
+              {isRTL ? `رسالة إلى ${emergencyContact.name}` : `Message ${emergencyContact.name}`}
+            </button>
+            <button
+              onClick={() => { markEscalationHandled(escalation.key); setDismissedEscalation(escalation.key); }}
+              className="rounded-xl border border-border bg-card py-2.5 font-semibold text-sm text-muted-foreground"
+            >
+              {isRTL ? "إخفاء" : "Dismiss"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Next dose hero */}
       {nextDose && (
@@ -217,7 +256,7 @@ const HomePage = () => {
               onClick={(e) => handleMissed(nextDose.id, e)}
               className="rounded-xl border border-border bg-card py-2.5 font-semibold text-sm text-muted-foreground hover:border-summary-missed-foreground hover:text-summary-missed-foreground transition-colors"
             >
-              {isRTL ? "تأجيل" : "Skip"}
+              {isRTL ? "تخطّي" : "Skip"}
             </button>
           </div>
         </div>
@@ -450,7 +489,7 @@ const DosesDialog = ({
                         onClick={(e) => onMissed(dose.id, e)}
                         className="rounded-xl border border-border bg-card py-2.5 font-semibold text-sm text-muted-foreground hover:border-summary-missed-foreground hover:text-summary-missed-foreground transition-colors"
                       >
-                        {isRTL ? "تأجيل" : "Skip"}
+                        {isRTL ? "تخطّي" : "Skip"}
                       </button>
                     </div>
                   ) : isMissed ? (
@@ -467,7 +506,7 @@ const DosesDialog = ({
                         className="rounded-xl bg-summary-missed text-summary-missed-foreground py-2.5 font-semibold text-sm flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
                       >
                         <X className="w-4 h-4" />
-                        {isRTL ? "فائته" : "Missed"}
+                        {isRTL ? "فائتة" : "Missed"}
                       </button>
                     </div>
                   ) : (

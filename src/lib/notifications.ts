@@ -9,7 +9,8 @@ import { store } from './store';
 import type { Medication, Appointment } from '@/types';
 import { formatConcentration } from "@/lib/concentration";
 import { formatTime12 } from "@/lib/time";
-import { formUnit, formatQty, siteLabel, AS_NEEDED } from "@/lib/medDisplay";
+import { formUnit, formatQty, siteLabel, AS_NEEDED, cycleOf, cycleDays, isCycleDay, cycleLabel } from "@/lib/medDisplay";
+import { parseISO } from "date-fns";
 
 // ─────────────────────────────────────────────────────────────────────────
 // Notification design (Dec 2026 redesign)
@@ -184,7 +185,7 @@ function intervalLabel(frequency: string, isArabic: boolean): string {
     case 'specific_days':
       return isArabic ? 'في أيام محددة' : 'on set days';
     default:
-      return isArabic ? 'مجدولة' : 'scheduled';
+      return cycleLabel(frequency, isArabic) ?? (isArabic ? 'مجدولة' : 'scheduled');
   }
 }
 
@@ -222,24 +223,13 @@ function isMedicationScheduledOnDate(med: Medication, date: Date): boolean {
 
   const target = new Date(date);
   target.setHours(0, 0, 0, 0);
-  const start = new Date(med.startDate);
+  // "yyyy-MM-dd" read as a local date, so it doesn't shift a day west of UTC.
+  const start = parseISO(med.startDate);
   start.setHours(0, 0, 0, 0);
   if (target < start) return false;
 
-  const diffDays = Math.round((target.getTime() - start.getTime()) / (24 * 60 * 60 * 1000));
-  switch (med.frequency) {
-    case 'Every week':
-    case 'weekly':
-      return diffDays % 7 === 0;
-    case 'Every 2 weeks':
-    case 'every_two_weeks':
-      return diffDays % 14 === 0;
-    case 'Every month':
-    case 'monthly':
-      return target.getDate() === start.getDate();
-    default:
-      return true;
-  }
+  const cycle = cycleOf(med.frequency);
+  return cycle ? isCycleDay(cycle, start, target) : true;
 }
 
 function compareTime(a: string, b: string): number {
@@ -397,12 +387,15 @@ export async function scheduleMedicationNotifications() {
   if (status.display !== 'granted') return;
 
   const settings = store.getSettings();
-  if (!settings.notifications) return;
+  // The "medication reminders" switch only silences medication reminders
+  // (doses, low stock, expiry). Measurement and appointment reminders have
+  // their own switches and must keep working.
+  const medicationRemindersOn = !!settings.notifications;
 
   const isArabic = settings.language === 'ar';
   await registerActionTypes(isArabic);
 
-  const medications = store.getMedications();
+  const medications = medicationRemindersOn ? store.getMedications() : [];
   const reminderMinutes = parseMinutes(settings.reminderBefore);
   const now = new Date();
   const todayStr = ymd(now);
@@ -642,12 +635,10 @@ export async function scheduleMedicationNotifications() {
   const lowStockMeds = medications.filter(med => {
     const timesPerDay = med.times.length || 1;
     let twoMonthSupply: number;
-    switch (med.frequency) {
-      case 'Every week': twoMonthSupply = timesPerDay * 8; break;
-      case 'Every 2 weeks': twoMonthSupply = timesPerDay * 4; break;
-      case 'Every month': twoMonthSupply = timesPerDay * 2; break;
-      default: twoMonthSupply = timesPerDay * 60; break;
-    }
+    const cycle = cycleOf(med.frequency);
+    if (cycle) twoMonthSupply = timesPerDay * Math.max(1, 60 / cycleDays(cycle));
+    else if (med.frequency === 'Specific days') twoMonthSupply = timesPerDay * (med.daysOfWeek?.length || 7) * 9;
+    else twoMonthSupply = timesPerDay * 60;
     twoMonthSupply *= med.dosage > 0 ? med.dosage : 1;
     return med.stock > 0 && (med.stock / twoMonthSupply) <= 0.2;
   });

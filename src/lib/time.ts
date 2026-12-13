@@ -1,3 +1,6 @@
+import { format as fnsFormat, parseISO } from "date-fns";
+import { ar } from "date-fns/locale";
+
 /**
  * Format a stored 24-hour "HH:mm" time for display in 12-hour form with an
  * explicit morning/evening marker, e.g. "23:00" → "11:00 مساءً" / "11:00 PM".
@@ -19,4 +22,16 @@ export function formatTime12(hhmm: string | undefined, isArabic: boolean): strin
 /** Format a list of "HH:mm" times. */
 export function formatTimes(times: string[], isArabic: boolean, separator?: string): string {
   return times.map((t) => formatTime12(t, isArabic)).join(separator ?? (isArabic ? "، " : ", "));
+}
+
+
+/**
+ * Format a date with month and day names in the app's language.
+ * A plain "yyyy-MM-dd" string is read as a local date, so it never
+ * shifts by a day in time zones west of UTC.
+ */
+export function formatDate(date: Date | string, pattern: string, isArabic: boolean): string {
+  const d = typeof date === "string" ? parseISO(date) : date;
+  if (Number.isNaN(d.getTime())) return typeof date === "string" ? date : "";
+  return fnsFormat(d, pattern, isArabic ? { locale: ar } : undefined);
 }

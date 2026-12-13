@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { Pill, Pencil, Trash2, CalendarClock, X, Share2, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { parseISO, addDays, addMonths, addWeeks, format, differenceInDays } from "date-fns";
+import { parseISO, format, differenceInDays } from "date-fns";
 import { ar } from "date-fns/locale";
 import { store } from "@/lib/store";
 import { cancelMedicationNotifications, rescheduleAllNotifications } from "@/lib/notifications";
@@ -12,7 +12,7 @@ import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import RefillDialog from "@/components/RefillDialog";
 import { formatConcentration } from "@/lib/concentration";
-import { AS_NEEDED, doseAmount, formatQty, siteLabel, weekdaysLabel } from "@/lib/medDisplay";
+import { AS_NEEDED, doseAmount, formatQty, siteLabel, weekdaysLabel, cycleOf, cycleDays, nextCycleDay, cycleLabel } from "@/lib/medDisplay";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -45,6 +45,7 @@ const MedicationsPage = () => {
     "Once daily": t.onceDaily, "Twice daily": t.twiceDaily, "Three times daily": t.threeTimesDaily,
     "Four times daily": t.fourTimesDaily, "Every X hours": t.everyXHours, "Specific days": t.specificDays,
     "Every week": t.everyWeek, "Every 2 weeks": t.every2Weeks, "Every month": t.everyMonth,
+    "Every 3 months": t.every3Months, "Every 6 months": t.every6Months,
     [AS_NEEDED]: t.asNeeded,
   };
   const mealMap: Record<string, string> = {
@@ -170,7 +171,7 @@ const MedicationsPage = () => {
                           siteLabel(med.applicationSite, isRTL),
                           med.frequency === "Specific days" && med.daysOfWeek?.length
                             ? weekdaysLabel(med.daysOfWeek, isRTL)
-                            : freqMap[med.frequency] || med.frequency,
+                            : freqMap[med.frequency] || cycleLabel(med.frequency, isRTL) || med.frequency,
                         ].filter(Boolean).join(" · ")}
                       </p>
                       {med.times.length > 0 && (
@@ -181,13 +182,10 @@ const MedicationsPage = () => {
                       {(() => {
                         const dosesPerCycle = med.times.length;
                         let twoMonthSupply: number;
-                        switch (med.frequency) {
-                          case "Every week": twoMonthSupply = dosesPerCycle * 8; break;
-                          case "Every 2 weeks": twoMonthSupply = dosesPerCycle * 4; break;
-                          case "Every month": twoMonthSupply = dosesPerCycle * 2; break;
-                          case "Specific days": twoMonthSupply = dosesPerCycle * (med.daysOfWeek?.length || 7) * 9; break;
-                          default: twoMonthSupply = dosesPerCycle * 60; break;
-                        }
+                        const cycle = cycleOf(med.frequency);
+                        if (cycle) twoMonthSupply = dosesPerCycle * Math.max(1, 60 / cycleDays(cycle));
+                        else if (med.frequency === "Specific days") twoMonthSupply = dosesPerCycle * (med.daysOfWeek?.length || 7) * 9;
+                        else twoMonthSupply = dosesPerCycle * 60;
                         twoMonthSupply *= med.dosage > 0 ? med.dosage : 1;
                         const percent = twoMonthSupply > 0 ? Math.min(med.stock / twoMonthSupply, 1) : 1;
                         const pct100 = Math.round(percent * 100);
@@ -229,23 +227,12 @@ const MedicationsPage = () => {
                       })()}
                       {(() => {
                         // Show next dose date for non-daily medications
-                        const nonDaily = ['Every week', 'Every 2 weeks', 'Every month'];
-                        if (!nonDaily.includes(med.frequency) || !med.startDate) return null;
+                        const cycle = cycleOf(med.frequency);
+                        if (!cycle || !med.startDate) return null;
 
-                        const start = parseISO(med.startDate);
                         const today = new Date();
                         today.setHours(0, 0, 0, 0);
-
-                        let next = new Date(start);
-                        next.setHours(0, 0, 0, 0);
-
-                        if (med.frequency === 'Every week') {
-                          while (next <= today) next = addWeeks(next, 1);
-                        } else if (med.frequency === 'Every 2 weeks') {
-                          while (next <= today) next = addWeeks(next, 2);
-                        } else if (med.frequency === 'Every month') {
-                          while (next <= today) next = addMonths(next, 1);
-                        }
+                        const next = nextCycleDay(cycle, parseISO(med.startDate), today);
 
                         const daysLeft = differenceInDays(next, today);
                         const dateStr = format(next, 'dd MMM yyyy', { locale: isRTL ? ar : undefined });
@@ -323,7 +310,7 @@ const MedicationsPage = () => {
                 {detailMed.concentration && (
                   <DetailRow label={t.concentration} value={formatConcentration(detailMed.concentration, isRTL)} />
                 )}
-                <DetailRow label={t.frequency} value={freqMap[detailMed.frequency] || detailMed.frequency} />
+                <DetailRow label={t.frequency} value={freqMap[detailMed.frequency] || cycleLabel(detailMed.frequency, isRTL) || detailMed.frequency} />
                 {detailMed.frequency === "Specific days" && !!detailMed.daysOfWeek?.length && (
                   <DetailRow label={t.whichDays} value={weekdaysLabel(detailMed.daysOfWeek, isRTL)} />
                 )}

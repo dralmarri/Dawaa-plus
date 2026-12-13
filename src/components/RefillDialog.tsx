@@ -5,19 +5,17 @@ import { toast } from "sonner";
 import { store } from "@/lib/store";
 import { rescheduleAllNotifications } from "@/lib/notifications";
 import type { Medication } from "@/types";
+import { cycleOf, cycleDays } from "@/lib/medDisplay";
 
 /** Units needed to cover `days` days of a medication: dose × doses per day × days. */
 export function refillAmount(med: Medication, days: number): number {
   const dosesPerDay = Math.max(med.times?.length || 1, 1);
   const dose = med.dosage > 0 ? med.dosage : 1;
   let doses: number;
-  switch (med.frequency) {
-    case "Every week": doses = Math.ceil(days / 7) * dosesPerDay; break;
-    case "Every 2 weeks": doses = Math.ceil(days / 14) * dosesPerDay; break;
-    case "Every month": doses = Math.ceil(days / 30) * dosesPerDay; break;
-    case "Specific days": doses = Math.ceil((days * (med.daysOfWeek?.length || 7)) / 7) * dosesPerDay; break;
-    default: doses = days * dosesPerDay; break;
-  }
+  const cycle = cycleOf(med.frequency);
+  if (cycle) doses = Math.ceil(days / cycleDays(cycle)) * dosesPerDay;
+  else if (med.frequency === "Specific days") doses = Math.ceil((days * (med.daysOfWeek?.length || 7)) / 7) * dosesPerDay;
+  else doses = days * dosesPerDay;
   return Math.ceil(doses * dose);
 }
 

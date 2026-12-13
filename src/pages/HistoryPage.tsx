@@ -9,7 +9,8 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { formatTime12 } from "@/lib/time";
+import { formatTime12, formatDate as formatLocalDate } from "@/lib/time";
+import type { DoseRecord } from "@/types";
 
 const HistoryPage = () => {
   const { t, isRTL } = useLanguage();
@@ -21,6 +22,7 @@ const HistoryPage = () => {
   const [filter, setFilter] = useState<"all" | "taken" | "missed">("all");
   const [adherencePeriod, setAdherencePeriod] = useState<"week" | "month">("week");
   const [resetOpen, setResetOpen] = useState(false);
+  const [change, setChange] = useState<{ rec: DoseRecord; to: "taken" | "missed" } | null>(null);
 
   const refresh = () => setRecords([...store.getDoseRecords()]);
 
@@ -60,7 +62,7 @@ const HistoryPage = () => {
     if (dateStr === today) return isRTL ? "اليوم" : "Today";
     if (dateStr === yesterday) return isRTL ? "أمس" : "Yesterday";
     try {
-      return format(new Date(dateStr), "MMM d, yyyy");
+      return formatLocalDate(dateStr, "EEEE d MMMM yyyy", isRTL);
     } catch {
       return dateStr;
     }
@@ -98,7 +100,7 @@ const HistoryPage = () => {
         </div>
       )}
 
-      {/* Filter chips + reset counter */}
+      {/* Filter chips */}
       {records.length > 0 && (
         <div className="px-4 flex items-center gap-2 mb-4">
           <div className="flex-1 flex gap-2 flex-wrap">
@@ -116,14 +118,6 @@ const HistoryPage = () => {
               </button>
             ))}
           </div>
-          <button
-            onClick={() => setResetOpen(true)}
-            className="px-4 py-2 rounded-full text-sm font-medium border border-destructive text-destructive hover:bg-destructive/10 transition-colors flex items-center gap-1.5 whitespace-nowrap"
-            aria-label={t.resetCounter}
-          >
-            <RotateCcw className="w-4 h-4" />
-            {isRTL ? "تصفير" : "Reset"}
-          </button>
         </div>
       )}
 
@@ -161,11 +155,7 @@ const HistoryPage = () => {
                     </div>
                     {rec.status === "missed" ? (
                       <button
-                        onClick={async () => {
-                          await markDoseTaken(rec.id);
-                          refresh();
-                          toast.success(isRTL ? "تم تسجيل الجرعة ✓" : "Dose recorded ✓");
-                        }}
+                        onClick={() => setChange({ rec, to: "taken" })}
                         className="rounded-xl bg-summary-missed text-summary-missed-foreground py-2.5 px-5 font-semibold text-sm flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
                         title={isRTL ? "اضغط لتسجيلها كمأخوذة" : "Click to mark as taken"}
                       >
@@ -174,11 +164,7 @@ const HistoryPage = () => {
                       </button>
                     ) : rec.status === "taken" ? (
                       <button
-                        onClick={async () => {
-                          await markDoseMissed(rec.id);
-                          refresh();
-                          toast(isRTL ? "تم التغيير إلى فائتة" : "Marked as missed");
-                        }}
+                        onClick={() => setChange({ rec, to: "missed" })}
                         className="rounded-xl bg-primary text-primary-foreground py-2.5 px-5 font-semibold text-sm flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
                         title={isRTL ? "اضغط لتغييرها إلى فائتة" : "Click to mark as missed"}
                       >
@@ -199,29 +185,71 @@ const HistoryPage = () => {
           ))}
         </div>
       )}
+
+      {records.length > 0 && (
+        <div className="px-4 mt-10">
+          <button
+            onClick={() => setResetOpen(true)}
+            className="w-full py-3 rounded-2xl text-sm font-medium border border-destructive/60 text-destructive hover:bg-destructive/10 transition-colors flex items-center justify-center gap-1.5"
+            aria-label={t.resetCounter}
+          >
+            <RotateCcw className="w-4 h-4" />
+            {isRTL ? "تصفير سجل الجرعات" : "Reset dose history"}
+          </button>
+        </div>
+      )}
+
+      <AlertDialog open={!!change} onOpenChange={(o) => { if (!o) setChange(null); }}>
+        <AlertDialogContent dir={isRTL ? "rtl" : "ltr"}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {change?.to === "taken"
+                ? (isRTL ? "تسجيل الجرعة كمأخوذة؟" : "Mark this dose as taken?")
+                : (isRTL ? "تغيير الجرعة إلى فائتة؟" : "Change this dose to missed?")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {change && (isRTL
+                ? `${change.rec.medicationName}، ${formatDate(change.rec.date)} الساعة ${formatTime12(change.rec.scheduledTime, true)}. ${change.to === "taken" ? "سيُخصم من المخزون." : "سيُعاد إلى المخزون."}`
+                : `${change.rec.medicationName}, ${formatDate(change.rec.date)} at ${formatTime12(change.rec.scheduledTime, false)}. ${change.to === "taken" ? "It will be taken off your stock." : "It will be added back to your stock."}`)}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{isRTL ? "إلغاء" : "Cancel"}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async () => {
+                if (!change) return;
+                if (change.to === "taken") {
+                  await markDoseTaken(change.rec.id);
+                  toast.success(isRTL ? "تم تسجيل الجرعة ✓" : "Dose recorded ✓");
+                } else {
+                  await markDoseMissed(change.rec.id);
+                  toast(isRTL ? "تم التغيير إلى فائتة" : "Marked as missed");
+                }
+                setChange(null);
+                refresh();
+              }}
+            >
+              {isRTL ? "تأكيد" : "Confirm"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
         <AlertDialogContent dir={isRTL ? "rtl" : "ltr"}>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t.resetCounter}
-              <span className="block text-sm text-muted-foreground font-normal mt-1">
-                {isRTL ? "Reset Counter" : "تصفير العداد"}
-              </span>
             </AlertDialogTitle>
             <AlertDialogDescription>
-              <div className="space-y-1">
-                <p>{t.resetCounterConfirmDesc}</p>
-                <p className="text-muted-foreground">
-                  {isRTL
-                    ? "This will clear all dose records. This action cannot be undone."
-                    : "سيتم حذف جميع سجلات الجرعات. لا يمكن التراجع عن هذا الإجراء."}
-                </p>
-              </div>
+              {isRTL
+                ? "سيتم حذف جميع سجلات الجرعات. لا يمكن التراجع عن هذا الإجراء."
+                : "This will clear all dose records. This action cannot be undone."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>
-              {isRTL ? "إلغاء / Cancel" : "Cancel / إلغاء"}
+              {isRTL ? "إلغاء" : "Cancel"}
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={async () => {
@@ -232,7 +260,7 @@ const HistoryPage = () => {
               }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {isRTL ? "تصفير / Reset" : "Reset / تصفير"}
+              {isRTL ? "تصفير" : "Reset"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

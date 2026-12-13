@@ -13,7 +13,8 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { BloodPressureReading } from "@/types";
-import { formatTime12 } from "@/lib/time";
+import { formatTime12, formatDate } from "@/lib/time";
+import { bpLevel, BP_LABELS, BP_LIMITS } from "@/lib/health";
 
 const BloodPressurePage = () => {
   const { t, isRTL } = useLanguage();
@@ -34,15 +35,12 @@ const BloodPressurePage = () => {
   const last7 = readings.slice(0, 7);
   const avgSys = last7.length ? Math.round(last7.reduce((s, r) => s + r.systolic, 0) / last7.length) : 0;
   const avgDia = last7.length ? Math.round(last7.reduce((s, r) => s + r.diastolic, 0) / last7.length) : 0;
-  const avgHr = last7.length ? Math.round(last7.reduce((s, r) => s + r.heartRate, 0) / last7.length) : 0;
+  const last7Hr = last7.filter((r) => r.heartRate > 0);
+  const avgHr = last7Hr.length ? Math.round(last7Hr.reduce((s, r) => s + r.heartRate, 0) / last7Hr.length) : 0;
 
   const getCategory = (sys: number, dia: number) => {
-    if (sys < 90 || dia < 60) return { label: isRTL ? "منخفض" : "Low", color: "text-info", emoji: "🔵" };
-    if (sys < 120 && dia < 80) return { label: isRTL ? "طبيعي" : "Normal", color: "text-success", emoji: "🟢" };
-    if (sys < 130 && dia < 80) return { label: isRTL ? "مرتفع قليلاً" : "Elevated", color: "text-warning", emoji: "🟡" };
-    if (sys < 140 || dia < 90) return { label: isRTL ? "ضغط مرتفع - مرحلة 1" : "High - Stage 1", color: "text-warning", emoji: "🟠" };
-    if (sys < 180 || dia < 120) return { label: isRTL ? "ضغط مرتفع - مرحلة 2" : "High - Stage 2", color: "text-destructive", emoji: "🔴" };
-    return { label: isRTL ? "أزمة ضغط! راجع الطبيب فوراً" : "Hypertensive Crisis!", color: "text-destructive", emoji: "🚨" };
+    const l = BP_LABELS[bpLevel(sys, dia)];
+    return { label: isRTL ? l.ar : l.en, color: l.color, emoji: l.emoji };
   };
 
   const periodLabels: Record<string, string> = { Morning: t.morning, Evening: t.evening };
@@ -66,18 +64,38 @@ const BloodPressurePage = () => {
     setEditingId(r.id);
     setSystolic(String(r.systolic));
     setDiastolic(String(r.diastolic));
-    setHeartRate(String(r.heartRate));
+    setHeartRate(r.heartRate > 0 ? String(r.heartRate) : "");
     setNotes(r.notes || "");
     setDate(r.date);
     setTime(r.time);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const inRange = (v: number, lim: { min: number; max: number }) =>
+    Number.isFinite(v) && v >= lim.min && v <= lim.max;
+
   const handleSave = async () => {
-    if (!systolic || !diastolic || !heartRate) return;
+    if (!systolic || !diastolic) return;
+    const sys = Number(systolic);
+    const dia = Number(diastolic);
+    const hr = heartRate.trim() ? Number(heartRate) : 0;
+    if (!inRange(sys, BP_LIMITS.systolic) || !inRange(dia, BP_LIMITS.diastolic)) {
+      toast.error(isRTL
+        ? `تأكد من القراءة: الانقباضي بين ${BP_LIMITS.systolic.min} و${BP_LIMITS.systolic.max}، والانبساطي بين ${BP_LIMITS.diastolic.min} و${BP_LIMITS.diastolic.max}`
+        : `Check the reading: systolic ${BP_LIMITS.systolic.min}-${BP_LIMITS.systolic.max}, diastolic ${BP_LIMITS.diastolic.min}-${BP_LIMITS.diastolic.max}`);
+      return;
+    }
+    if (dia >= sys) {
+      toast.error(isRTL ? "الرقم الانقباضي (العلوي) يجب أن يكون أكبر من الانبساطي (السفلي)" : "The systolic (upper) number must be higher than the diastolic (lower)");
+      return;
+    }
+    if (hr !== 0 && !inRange(hr, BP_LIMITS.heartRate)) {
+      toast.error(isRTL ? `النبض يجب أن يكون بين ${BP_LIMITS.heartRate.min} و${BP_LIMITS.heartRate.max}، أو اتركه فارغاً` : `Heart rate must be ${BP_LIMITS.heartRate.min}-${BP_LIMITS.heartRate.max}, or leave it empty`);
+      return;
+    }
     const reading: BloodPressureReading = {
       id: editingId || crypto.randomUUID(),
-      systolic: Number(systolic), diastolic: Number(diastolic), heartRate: Number(heartRate),
+      systolic: sys, diastolic: dia, heartRate: hr,
       period: derivePeriod(time),
       date,
       time,
@@ -142,8 +160,8 @@ const BloodPressurePage = () => {
               <td style="border:1px solid #d1d5db;padding:10px;color:#111827;">${formatTime12(r.time, isRTL)}</td>
               <td style="border:1px solid #d1d5db;padding:10px;color:#111827;">${r.systolic}</td>
               <td style="border:1px solid #d1d5db;padding:10px;color:#111827;">${r.diastolic}</td>
-              <td style="border:1px solid #d1d5db;padding:10px;color:#111827;">${r.heartRate}</td>
-              <td style="border:1px solid #d1d5db;padding:10px;color:#111827;">${r.period}</td>
+              <td style="border:1px solid #d1d5db;padding:10px;color:#111827;">${r.heartRate > 0 ? r.heartRate : "—"}</td>
+              <td style="border:1px solid #d1d5db;padding:10px;color:#111827;">${periodLabels[r.period] ?? r.period}</td>
             </tr>
           `).join("")}
         </tbody>
@@ -235,7 +253,7 @@ const BloodPressurePage = () => {
               <div className="flex-1 min-w-0">
                 <p className="text-xs sm:text-sm text-muted-foreground">{t.latestReading}</p>
                 <p className="text-2xl sm:text-3xl font-bold text-foreground">{latestReading.systolic}/{latestReading.diastolic}</p>
-                <p className="text-sm text-heart">♥ {latestReading.heartRate} bpm</p>
+                {latestReading.heartRate > 0 && <p className="text-sm text-heart">♥ {latestReading.heartRate} bpm</p>}
                 <span className={`text-sm font-medium ${getCategory(latestReading.systolic, latestReading.diastolic).color}`}>
                   {getCategory(latestReading.systolic, latestReading.diastolic).emoji} {getCategory(latestReading.systolic, latestReading.diastolic).label}
                 </span>
@@ -243,7 +261,7 @@ const BloodPressurePage = () => {
               <div className="border-s border-border ps-3 flex-1 min-w-0">
                 <p className="text-xs sm:text-sm text-muted-foreground">{t.averageOfLast} {last7.length} {t.readings}</p>
                 <p className="text-2xl sm:text-3xl font-bold text-foreground">{avgSys}/{avgDia}</p>
-                <p className="text-sm text-heart">♥ {avgHr} bpm</p>
+                {avgHr > 0 && <p className="text-sm text-heart">♥ {avgHr} bpm</p>}
                 <p className="text-xs text-muted-foreground">mmHg</p>
               </div>
             </div>
@@ -289,6 +307,7 @@ const BloodPressurePage = () => {
           <div>
             <label className="text-sm font-bold text-foreground flex items-center gap-1">
               <span className="w-2 h-2 rounded-full bg-heart" /> {t.heartRate}
+              <span className="font-normal text-muted-foreground">{isRTL ? "(اختياري)" : "(optional)"}</span>
             </label>
             <div className="flex items-center mt-1">
               <span className="text-sm text-muted-foreground me-2">bpm</span>
@@ -332,7 +351,7 @@ const BloodPressurePage = () => {
           </div>
 
           <div className="flex gap-3">
-            <button onClick={handleSave} disabled={!systolic || !diastolic || !heartRate}
+            <button onClick={handleSave} disabled={!systolic || !diastolic}
               className="flex-1 py-2.5 sm:py-3 rounded-2xl bg-info text-info-foreground font-semibold flex items-center justify-center gap-2 disabled:opacity-50 text-sm sm:text-base">
               <Save className="w-5 h-5" /> {editingId ? t.save : t.saveReading}
             </button>
@@ -363,7 +382,7 @@ const BloodPressurePage = () => {
               {readings.map((r) => (
                 <div key={r.id} className="flex items-center justify-between border-b border-border pb-3 last:border-0">
                   <div>
-                    <p className="font-bold text-foreground">{format(new Date(r.date), "MMMM d, yyyy")}</p>
+                    <p className="font-bold text-foreground">{formatDate(r.date, "d MMMM yyyy", isRTL)}</p>
                     <p className="text-sm text-muted-foreground">{formatTime12(r.time, isRTL)}</p>
                     <span className={`text-xs px-2 py-0.5 rounded-full ${r.period === "Morning" ? "bg-warning/20 text-warning" : "bg-info/20 text-info"}`}>
                       {r.period === "Morning" ? "☀️" : "🌙"} {periodLabels[r.period]}
@@ -371,7 +390,7 @@ const BloodPressurePage = () => {
                   </div>
                   <div className="text-end">
                     <p className="font-bold text-foreground text-lg">{r.systolic}<span className="text-muted-foreground font-normal">/{r.diastolic}</span></p>
-                    <p className="text-sm text-heart">♥ {r.heartRate} bpm</p>
+                    {r.heartRate > 0 && <p className="text-sm text-heart">♥ {r.heartRate} bpm</p>}
                     <span className={`text-xs font-semibold ${getCategory(r.systolic, r.diastolic).color}`}>
                       {getCategory(r.systolic, r.diastolic).emoji} {getCategory(r.systolic, r.diastolic).label}
                     </span>

@@ -13,7 +13,11 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { BloodSugarReading } from "@/types";
-import { formatTime12 } from "@/lib/time";
+import { formatTime12, formatDate } from "@/lib/time";
+import {
+  getSugarUnit, setSugarUnit as saveSugarUnit, toMgdl, formatSugar, sugarLevel, SUGAR_LIMITS_MGDL,
+  type SugarUnit, type SugarLevel,
+} from "@/lib/health";
 
 const periodKeys: BloodSugarReading["period"][] = ["Fasting", "Before meal", "After meal", "Bedtime", "Random"];
 
@@ -24,7 +28,10 @@ const BloodSugarPage = () => {
   const [showForm, setShowForm] = useState(readings.length === 0);
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
-  const [value, setValue] = useState<number>(110);
+  // Empty until the user types, so a reading is never saved by mistake.
+  const [valueText, setValueText] = useState("");
+  const [unit, setUnit] = useState<SugarUnit>(getSugarUnit());
+  const changeUnit = (u: SugarUnit) => { setUnit(u); saveSugarUnit(u); setValueText(""); };
   const [period, setPeriod] = useState<BloodSugarReading["period"]>("Fasting");
   const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [time, setTime] = useState(format(new Date(), "HH:mm"));
@@ -45,7 +52,7 @@ const BloodSugarPage = () => {
   };
 
   const openAdd = () => {
-    setValue(110);
+    setValueText("");
     setNotes("");
     setPeriod(smartDefaultPeriod());
     setDate(format(new Date(), "yyyy-MM-dd"));
@@ -53,24 +60,46 @@ const BloodSugarPage = () => {
     setShowForm(true);
   };
 
-  const classify = (v: number, p: BloodSugarReading["period"]) => {
-    // Simple classification per ADA guidance (mg/dL)
-    if (p === "Fasting" || p === "Before meal") {
-      if (v < 70) return { label: isRTL ? "منخفض" : "Low", color: "text-warning bg-warning/10" };
-      if (v <= 130) return { label: isRTL ? "طبيعي" : "Normal", color: "text-success bg-success/10" };
-      return { label: isRTL ? "مرتفع" : "High", color: "text-destructive bg-destructive/10" };
-    }
-    // After meal / bedtime / random
-    if (v < 70) return { label: isRTL ? "منخفض" : "Low", color: "text-warning bg-warning/10" };
-    if (v <= 180) return { label: isRTL ? "طبيعي" : "Normal", color: "text-success bg-success/10" };
-    return { label: isRTL ? "مرتفع" : "High", color: "text-destructive bg-destructive/10" };
+  const LEVEL_STYLE: Record<SugarLevel, { ar: string; en: string; color: string }> = {
+    veryLow: { ar: "منخفض جداً", en: "Very low", color: "text-destructive bg-destructive/10" },
+    low: { ar: "منخفض", en: "Low", color: "text-warning bg-warning/10" },
+    normal: { ar: "طبيعي", en: "Normal", color: "text-success bg-success/10" },
+    high: { ar: "مرتفع", en: "High", color: "text-destructive bg-destructive/10" },
+    veryHigh: { ar: "مرتفع جداً", en: "Very high", color: "text-destructive bg-destructive/10" },
   };
 
+  const levelOf = (mgdl: number, p: BloodSugarReading["period"]) =>
+    sugarLevel(mgdl, p === "Fasting" || p === "Before meal");
+
+  const classify = (mgdl: number, p: BloodSugarReading["period"]) => {
+    const st = LEVEL_STYLE[levelOf(mgdl, p)];
+    return { label: isRTL ? st.ar : st.en, color: st.color };
+  };
+
+  // Urgent advice for a dangerous reading.
+  const urgentAdvice = (level: SugarLevel): string | null => {
+    if (level === "veryLow") return isRTL
+      ? "السكر منخفض جداً. تناول سكراً سريعاً الآن، مثل نصف كوب عصير أو 3 ملاعق صغيرة سكر، وأعد القياس بعد 15 دقيقة. اطلب الإسعاف إن لم يرتفع أو شعرت بدوخة شديدة أو تشوش."
+      : "Very low blood sugar. Take fast sugar now, such as half a cup of juice or 3 teaspoons of sugar, and check again in 15 minutes. Call emergency services if it doesn't rise or you feel very dizzy or confused.";
+    if (level === "veryHigh") return isRTL
+      ? "السكر مرتفع جداً. اشرب ماءً وأعد القياس، وتواصل مع طبيبك اليوم. اطلب الإسعاف إن صاحبه قيء أو ضيق في التنفس أو تشوش."
+      : "Very high blood sugar. Drink water, check again, and contact your doctor today. Call emergency services if you also have vomiting, trouble breathing or confusion.";
+    return null;
+  };
+
+  const typedMgdl = valueText.trim() ? toMgdl(Number(valueText.replace(",", ".")), unit) : NaN;
+  const typedValid = Number.isFinite(typedMgdl) && typedMgdl >= SUGAR_LIMITS_MGDL.min && typedMgdl <= SUGAR_LIMITS_MGDL.max;
+  const typedAdvice = typedValid ? urgentAdvice(levelOf(typedMgdl, period)) : null;
+
   const handleSave = async () => {
-    if (!value || value < 20 || value > 700) {
-      toast.error(isRTL ? "أدخل قيمة صحيحة (mg/dL)" : "Enter a valid value (mg/dL)");
+    if (!typedValid) {
+      toast.error(isRTL
+        ? `أدخل قيمة صحيحة بين ${formatSugar(SUGAR_LIMITS_MGDL.min, unit)} و${formatSugar(SUGAR_LIMITS_MGDL.max, unit)} ${unit}`
+        : `Enter a value between ${formatSugar(SUGAR_LIMITS_MGDL.min, unit)} and ${formatSugar(SUGAR_LIMITS_MGDL.max, unit)} ${unit}`);
       return;
     }
+    // Readings are always stored in mg/dL.
+    const value = Math.round(typedMgdl);
     const reading: BloodSugarReading = {
       id: crypto.randomUUID(),
       value,
@@ -82,12 +111,14 @@ const BloodSugarPage = () => {
     await store.saveBloodSugarReading(reading);
     setReadings(store.getBloodSugarReadings());
     setShowForm(false);
-    setValue(110);
+    setValueText("");
     setPeriod(smartDefaultPeriod());
     setNotes("");
     setDate(format(new Date(), "yyyy-MM-dd"));
     setTime(format(new Date(), "HH:mm"));
-    toast.success(isRTL ? "تم حفظ القراءة" : "Reading saved");
+    const advice = urgentAdvice(levelOf(value, period));
+    if (advice) toast.error(advice, { duration: 15000 });
+    else toast.success(isRTL ? "تم حفظ القراءة" : "Reading saved");
   };
 
   const confirmDelete = async () => {
@@ -106,17 +137,30 @@ const BloodSugarPage = () => {
           <h2 className="font-bold text-foreground">{isRTL ? "قراءة جديدة" : "New Reading"}</h2>
 
           <div>
-            <label className="text-sm font-semibold text-foreground block mb-2">
-              {isRTL ? "القراءة (mg/dL)" : "Value (mg/dL)"}
-            </label>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-sm font-semibold text-foreground">
+                {isRTL ? `القراءة (${unit})` : `Value (${unit})`}
+              </label>
+              <div className="flex rounded-lg border border-border overflow-hidden text-xs font-semibold" role="group">
+                {(["mg/dL", "mmol/L"] as SugarUnit[]).map((u) => (
+                  <button key={u} type="button" aria-pressed={unit === u} onClick={() => changeUnit(u)}
+                    className={`px-2.5 py-1 ${unit === u ? "bg-primary text-primary-foreground" : "bg-card text-foreground"}`}>
+                    {u}
+                  </button>
+                ))}
+              </div>
+            </div>
             <input
-              type="number"
-              min={20}
-              max={700}
-              value={value}
-              onChange={(e) => setValue(Number(e.target.value))}
-              className="w-full px-4 py-3 rounded-xl border border-border bg-background text-foreground text-lg font-bold text-center focus:outline-none focus:ring-2 focus:ring-ring"
+              type="text"
+              inputMode="decimal"
+              value={valueText}
+              onChange={(e) => setValueText(e.target.value)}
+              placeholder={unit === "mmol/L" ? "5.5" : "100"}
+              className="w-full px-4 py-3 rounded-xl border border-border bg-background text-foreground placeholder:text-muted-foreground text-lg font-bold text-center focus:outline-none focus:ring-2 focus:ring-ring"
             />
+            {typedAdvice && (
+              <p className="mt-2 text-sm font-semibold text-destructive bg-destructive/10 rounded-xl p-3">🚨 {typedAdvice}</p>
+            )}
           </div>
 
           <div>
@@ -151,8 +195,8 @@ const BloodSugarPage = () => {
           </div>
 
           <div className="flex gap-2">
-            <button onClick={handleSave}
-              className="flex-1 py-3 rounded-xl bg-primary text-primary-foreground font-bold hover:opacity-90 transition-opacity">
+            <button onClick={handleSave} disabled={!typedValid}
+              className="flex-1 py-3 disabled:opacity-50 rounded-xl bg-primary text-primary-foreground font-bold hover:opacity-90 transition-opacity">
               {isRTL ? "حفظ" : "Save"}
             </button>
             {readings.length > 0 && (
@@ -182,12 +226,12 @@ const BloodSugarPage = () => {
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-baseline gap-2">
-                      <span className="text-3xl font-bold text-foreground">{r.value}</span>
-                      <span className="text-sm text-muted-foreground">mg/dL</span>
+                      <span className="text-3xl font-bold text-foreground">{formatSugar(r.value, unit)}</span>
+                      <span className="text-sm text-muted-foreground">{unit}</span>
                       <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${cls.color}`}>{cls.label}</span>
                     </div>
                     <p className="text-sm text-muted-foreground mt-1">
-                      {periodLabel(r.period)} · {r.date} {formatTime12(r.time, isRTL)}
+                      {periodLabel(r.period)} · {formatDate(r.date, "d MMM yyyy", isRTL)} {formatTime12(r.time, isRTL)}
                     </p>
                     {r.notes && <p className="text-sm text-foreground mt-1">{r.notes}</p>}
                   </div>

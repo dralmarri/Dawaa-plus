@@ -12,7 +12,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { Appointment } from "@/types";
-import { formatTime12 } from "@/lib/time";
+import { formatTime12, formatDate } from "@/lib/time";
 import { rescheduleAllNotifications } from "@/lib/notifications";
 
 const AppointmentsPage = () => {
@@ -27,7 +27,11 @@ const AppointmentsPage = () => {
     "General Practitioner": t.generalPractitioner, "Dentist": t.dentist,
     "Cardiologist": t.cardiologist, "Dermatologist": t.dermatologist,
     "Ophthalmologist": t.ophthalmologist, "Orthopedist": t.orthopedist,
-    "Neurologist": t.neurologist, "Other": t.other,
+    "Neurologist": t.neurologist,
+    "Internal Medicine": isRTL ? "طبيب باطنية" : "Internal Medicine",
+    "ENT": isRTL ? "أنف وأذن وحنجرة" : "ENT",
+    "Endocrinologist": isRTL ? "غدد صماء وسكري" : "Endocrinologist",
+    "Other": t.other,
   };
   const specialtyKeys = Object.keys(specialtyMap);
   const specialtyLabels = Object.values(specialtyMap);
@@ -186,7 +190,7 @@ const AppointmentsPage = () => {
                     )}
                     <p className="text-sm text-muted-foreground mt-1 flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5" />
-                      {format(new Date(apt.date), "MMM d, yyyy")} · {formatTime12(apt.time, isRTL)}
+                      {formatDate(apt.date, "EEEE d MMMM yyyy", isRTL)} · {formatTime12(apt.time, isRTL)}
                     </p>
                     {apt.location && (
                       <p className="text-sm text-muted-foreground mt-1 flex items-center gap-1">

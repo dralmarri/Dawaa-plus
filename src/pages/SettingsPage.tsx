@@ -76,15 +76,16 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
       partial.bloodSugarReminders !== undefined ||
       partial.bloodSugarCustomTimes !== undefined
     ) {
-      if (next.notifications) {
+      if (next.notifications || next.bpReminders || next.bloodSugarReminders) {
         const granted = await requestNotificationPermission();
         if (granted) {
           const count = await scheduleMedicationNotifications();
           toast.success(isRTL ? `تم تفعيل التنبيهات (${count} تنبيه مجدول)` : `Notifications enabled (${count} scheduled)`);
         } else {
           toast.error(isRTL ? 'يرجى السماح بالتنبيهات من الإعدادات' : 'Please allow notifications in settings');
-          setSettings({ ...next, notifications: false });
-          store.saveSettings({ ...next, notifications: false });
+          const off = { ...next, notifications: false, bpReminders: false, bloodSugarReminders: false };
+          setSettings(off);
+          store.saveSettings(off);
         }
       } else {
         await scheduleMedicationNotifications();

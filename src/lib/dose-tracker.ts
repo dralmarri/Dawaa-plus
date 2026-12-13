@@ -1,8 +1,8 @@
 import { store } from './store';
-import { format, differenceInDays, differenceInMonths, parseISO, addDays } from 'date-fns';
+import { format, parseISO, addDays } from 'date-fns';
 import { cancelDoseNotification, rescheduleAllNotifications } from './notifications';
 import type { DoseRecord, Medication } from '@/types';
-import { AS_NEEDED } from './medDisplay';
+import { AS_NEEDED, cycleOf, isCycleDay } from './medDisplay';
 
 /** Units used by one dose (e.g. 2 pills). Falls back to 1 for missing/invalid dosage. */
 export function doseUnits(med: Medication): number {
@@ -34,18 +34,8 @@ function isMedScheduledToday(med: Medication): boolean {
 
   if (today < start) return false;
 
-  const daysDiff = differenceInDays(today, start);
-
-  switch (frequency) {
-    case 'Every week':
-      return daysDiff % 7 === 0;
-    case 'Every 2 weeks':
-      return daysDiff % 14 === 0;
-    case 'Every month':
-      return today.getDate() === start.getDate() && differenceInMonths(today, start) >= 0;
-    default:
-      return true;
-  }
+  const cycle = cycleOf(frequency);
+  return cycle ? isCycleDay(cycle, start, today) : true;
 }
 
 /**
