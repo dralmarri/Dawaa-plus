@@ -3,6 +3,9 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
 import { ArrowLeft, Check, AlertCircle, CheckCircle2 } from "lucide-react";
 import SelectField from "@/components/SelectField";
+import {
+  unitsForForm, unitLabel, parseConcentration, serializeConcentration, isValidConcentrationValue,
+} from "@/lib/concentration";
 import MedicationImageUpload from "@/components/MedicationImageUpload";
 import { store } from "@/lib/store";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -136,6 +139,9 @@ const AddMedicationPage = () => {
   const [notes, setNotes] = useState("");
   const [stock, setStock] = useState(30);
   const [concentration, setConcentration] = useState("");
+  const [concentrationUnit, setConcentrationUnit] = useState<string>("mg");
+  // Old free-text strength we can't read; kept as-is unless the user edits it.
+  const [legacyConcentration, setLegacyConcentration] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | undefined>(undefined);
   const [expiryDate, setExpiryDate] = useState<string>("");
   const [startDate, setStartDate] = useState(format(new Date(), "yyyy-MM-dd"));
@@ -148,7 +154,15 @@ const AddMedicationPage = () => {
     setName(editingMedication.name);
     setForm(editingMedication.form);
     setDosage(editingMedication.dosage);
-    setConcentration(editingMedication.concentration || "");
+    const parsed = parseConcentration(editingMedication.concentration);
+    setConcentration(parsed.value);
+    if (parsed.unit) {
+      setConcentrationUnit(parsed.unit);
+      setLegacyConcentration(null);
+    } else {
+      setConcentrationUnit(unitsForForm(editingMedication.form)[0]);
+      setLegacyConcentration(parsed.value || null);
+    }
     setFrequency(editingMedication.frequency);
     setTimes(editingMedication.times);
     setStartDate(editingMedication.startDate || format(new Date(), "yyyy-MM-dd"));
@@ -243,7 +257,9 @@ const AddMedicationPage = () => {
       name,
       form,
       dosage,
-      concentration: concentration || undefined,
+      concentration: keepLegacyConcentration
+        ? legacyConcentration ?? undefined
+        : serializeConcentration(concentration, concentrationUnit),
       frequency,
       times,
       startDate: isNonDaily ? startDate : undefined,
@@ -272,7 +288,21 @@ const AddMedicationPage = () => {
     }
     navigate("/medications");
   };
-  const canSave = name.trim().length > 0;
+  const keepLegacyConcentration = legacyConcentration !== null && concentration === legacyConcentration;
+  const concentrationValid = keepLegacyConcentration || isValidConcentrationValue(concentration);
+  const canSave = name.trim().length > 0 && concentrationValid;
+
+  const allowedUnits = unitsForForm(form);
+  const unitOptions = (allowedUnits.includes(concentrationUnit as never)
+    ? allowedUnits
+    : [...allowedUnits, concentrationUnit]
+  ).map((u) => ({ value: u, label: unitLabel(u, isRTL) }));
+
+  const handleFormChange = (next: Medication["form"]) => {
+    setForm(next);
+    const units = unitsForForm(next);
+    if (!units.includes(concentrationUnit as never)) setConcentrationUnit(units[0]);
+  };
 
   const inputCls =
     "w-full px-4 py-3 rounded-xl border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring";
@@ -296,39 +326,60 @@ const AddMedicationPage = () => {
             <label className="text-base font-bold text-foreground block mb-2">{t.form}</label>
             <SelectField
               value={form}
-              onChange={(v) => setForm(v as Medication["form"])}
+              onChange={(v) => handleFormChange(v as Medication["form"])}
               options={formOptions.map((k) => ({ value: k, label: formsMap[k] }))}
               isRTL={isRTL}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-base font-bold text-foreground block mb-2">{t.dosage}</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min={1}
-                  inputMode="numeric"
-                  value={dosage}
-                  onChange={(e) => setDosage(Number(e.target.value))}
-                  className={`${inputCls} min-w-0`}
+          <div>
+            <label className="text-base font-bold text-foreground block mb-2">{t.dosage}</label>
+            <div className="flex items-center gap-3">
+              <input
+                type="number"
+                min={1}
+                inputMode="numeric"
+                value={dosage}
+                onChange={(e) => setDosage(Number(e.target.value))}
+                className={`${inputCls} w-24 shrink-0`}
+              />
+              <span className="text-sm text-muted-foreground px-3 py-2 bg-accent rounded-lg">{formsMap[form]}</span>
+            </div>
+          </div>
+          <div>
+            <label className="text-base font-bold text-foreground block mb-2">
+              {t.concentration} {isRTL ? "(اختياري)" : "(optional)"}
+            </label>
+            <div className="flex items-center gap-3">
+              <input
+                type="text"
+                inputMode="decimal"
+                value={concentration}
+                onChange={(e) => setConcentration(e.target.value)}
+                placeholder={allowedUnits[0] === "%" ? (isRTL ? "مثال: 0.1" : "e.g. 0.1") : (isRTL ? "مثال: 500" : "e.g. 500")}
+                aria-invalid={!concentrationValid}
+                className={`${inputCls} flex-1 min-w-0 ${concentrationValid ? "" : "border-destructive focus:ring-destructive/30"}`}
+              />
+              <div className="w-40 shrink-0">
+                <SelectField
+                  value={concentrationUnit}
+                  onChange={setConcentrationUnit}
+                  options={unitOptions}
+                  isRTL={isRTL}
                 />
-                <span className="text-xs text-muted-foreground px-2 py-2 bg-accent rounded-lg whitespace-nowrap">{formsMap[form]}</span>
               </div>
             </div>
-            <div>
-              <label className="text-base font-bold text-foreground block mb-2">{t.concentration}</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={concentration}
-                  onChange={(e) => setConcentration(e.target.value)}
-                  placeholder="e.g. 500"
-                  className={`${inputCls} min-w-0`}
-                />
-                <span className="text-xs text-muted-foreground px-2 py-2 bg-accent rounded-lg whitespace-nowrap">{t.concentrationUnit}</span>
-              </div>
-            </div>
+            {concentrationValid ? (
+              <p className="text-xs text-muted-foreground mt-1">
+                {isRTL
+                  ? "اكتب الرقم كما على العلبة، ولدواء فيه مادتان اكتب مثل 875/125"
+                  : "Type the number on the box; for two ingredients write e.g. 875/125"}
+              </p>
+            ) : (
+              <p className="text-xs text-destructive mt-1 flex items-center gap-1">
+                <AlertCircle className="w-3 h-3" />
+                {isRTL ? "اكتب رقماً فقط، مثل 500 أو 0.1 أو 875/125" : "Numbers only, e.g. 500, 0.1 or 875/125"}
+              </p>
+            )}
           </div>
         </section>
 
@@ -460,7 +511,9 @@ const AddMedicationPage = () => {
 
       <div className="sticky bottom-0 z-30 bg-background border-t border-border/50 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+6.5rem)]">
         {!canSave && (
-          <p className="text-xs text-muted-foreground text-center mb-2">{t.medicationName} *</p>
+          <p className="text-xs text-muted-foreground text-center mb-2">
+            {!name.trim() ? `${t.medicationName} *` : isRTL ? "صحّح التركيز للحفظ" : "Fix the strength to save"}
+          </p>
         )}
         <button
           onClick={handleSave}

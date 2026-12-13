@@ -7,6 +7,7 @@ import {
 } from '@capacitor/local-notifications';
 import { store } from './store';
 import type { Medication, Appointment } from '@/types';
+import { formatConcentration } from "@/lib/concentration";
 import { formatTime12 } from "@/lib/time";
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -190,7 +191,8 @@ function mealLabel(meal: Medication['mealRelation'], isArabic: boolean): string 
 }
 
 function medName(med: Medication): string {
-  return med.concentration ? `${med.name} ${med.concentration}` : med.name;
+  // Latin units (mg, %, IU) read the same as on the box in both languages.
+  return med.concentration ? `${med.name} ${formatConcentration(med.concentration, false)}` : med.name;
 }
 
 /** "1 pill · after meal" */
