@@ -10,7 +10,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { store } from "@/lib/store";
-import ChipSelector from "@/components/ChipSelector";
+import ReminderLeadPicker from "@/components/ReminderLeadPicker";
+import { parseLead, medLeadToStore, MED_LEAD_MAX } from "@/lib/reminderLead";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -159,12 +160,6 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
     { icon: Info, label: t.version, value: "1.1.5" },
   ];
 
-  const reminderMap: Record<string, string> = {
-    "0": t.atTime, "5": t.min5, "10": t.min10, "15": t.min15, "30": t.min30, "60": t.min60,
-  };
-  const reminderKeys = Object.keys(reminderMap);
-  const reminderLabels = Object.values(reminderMap);
-
   if (showAuthOverlay) {
     return <AuthPage onSkip={() => setShowAuthOverlay(false)} onSignedIn={() => setShowAuthOverlay(false)} />;
   }
@@ -296,8 +291,13 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
                 {settings.notifications && (
                   <div className="pt-3 border-t border-border">
                     <label className="text-sm font-semibold text-foreground block mb-3">{t.reminderBefore}</label>
-                    <ChipSelector options={reminderLabels} value={reminderMap[settings.reminderBefore] || settings.reminderBefore}
-                      onChange={(v) => update({ reminderBefore: reminderKeys[reminderLabels.indexOf(v)] || v })} />
+                    <ReminderLeadPicker
+                      value={parseLead(settings.reminderBefore, 5)}
+                      onChange={(m) => update({ reminderBefore: medLeadToStore(m) })}
+                      presets={[0, 5, 10, 15, 30, 60]}
+                      max={MED_LEAD_MAX}
+                      isRTL={isRTL}
+                    />
                   </div>
 
                 )}

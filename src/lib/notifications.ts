@@ -6,9 +6,10 @@ import {
   type Schedule,
 } from '@capacitor/local-notifications';
 import { store } from './store';
+import { parseLead, inLabel, MED_LEAD_MAX, APPT_LEAD_MAX } from './reminderLead';
 import type { Medication, Appointment } from '@/types';
 import { formatConcentration } from "@/lib/concentration";
-import { formatTime12 } from "@/lib/time";
+import { formatTime12, formatDate } from "@/lib/time";
 import { formUnit, formatQty, siteLabel, AS_NEEDED, cycleOf, cycleDays, isCycleDay, cycleLabel } from "@/lib/medDisplay";
 import { parseISO } from "date-fns";
 
@@ -99,29 +100,15 @@ function atTime(date: Date, timeStr: string): Date | null {
 }
 
 function parseMinutes(reminderBefore: string): number {
-  const n = Number(reminderBefore);
-  return [0, 5, 10, 15, 30, 60, 120].includes(n) ? n : 5;
+  return Math.min(MED_LEAD_MAX, Math.max(0, parseLead(reminderBefore, 5)));
 }
 
 function parseApptReminderMinutes(reminderBefore: string): number {
-  switch (reminderBefore) {
-    case 'At time': return 0;
-    case '15 minutes': return 15;
-    case '30 minutes': return 30;
-    case '60 minutes': return 60;
-    case '120 minutes': return 120;
-    case '1 day': return 1440;
-    default: return 120;
-  }
+  return Math.min(APPT_LEAD_MAX, Math.max(0, parseLead(reminderBefore, 120)));
 }
 
 function getApptOffsetLabel(minutes: number, isArabic: boolean): string {
-  if (minutes <= 0) return isArabic ? 'الآن' : 'now';
-  if (minutes < 60) return isArabic ? `بعد ${minutes} ${minutes <= 10 ? 'دقائق' : 'دقيقة'}` : `in ${minutes} minutes`;
-  if (minutes === 60) return isArabic ? 'بعد ساعة' : 'in 1 hour';
-  if (minutes === 120) return isArabic ? 'بعد ساعتين' : 'in 2 hours';
-  const hours = Math.round(minutes / 60);
-  return isArabic ? `بعد ${hours} ساعات` : `in ${hours} hours`;
+  return inLabel(minutes, isArabic);
 }
 
 /** Stable numeric ID from a key + suffix. */
@@ -736,17 +723,18 @@ export async function scheduleMedicationNotifications() {
         3);
     }
 
-    // c) User-chosen reminder (at time / 15 / 30 / 60 / 120 minutes before)
+    // c) User-chosen reminder (presets or any custom lead time)
     const chosenMinutes = parseApptReminderMinutes(appt.reminderBefore || '120 minutes');
     if (chosenMinutes !== 1440) {
       const offsetLabel = getApptOffsetLabel(chosenMinutes, isArabic);
+      const dayLabel = chosenMinutes >= 12 * 60 ? `${formatDate(apptDate, 'EEEE d MMMM', isArabic)} ` : '';
       push('chosen-before', addMinutes(apptDate, -chosenMinutes),
         chosenMinutes === 0
           ? (isArabic ? `🏥 حان موعد ${appt.specialty} الآن` : `🏥 ${appt.specialty} appointment now`)
           : (isArabic ? `🏥 موعد ${appt.specialty} ${offsetLabel}` : `🏥 ${appt.specialty} appointment ${offsetLabel}`),
         isArabic
-          ? `${what}\n🕒 الساعة ${timeLabel}${where}`
-          : `${what}\n🕒 At ${timeLabel}${where}`,
+          ? `${what}\n🕒 ${dayLabel}الساعة ${timeLabel}${where}`
+          : `${what}\n🕒 ${dayLabel}at ${timeLabel}${where}`,
         2);
     }
   });
