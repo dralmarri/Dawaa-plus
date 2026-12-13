@@ -12,7 +12,7 @@ export interface MedListLabels {
   freqMap: Record<string, string>;
   mealMap: Record<string, string>;
   durationLabel: (days: number) => string;
-  concentrationUnit: string;
+  formatConcentration: (c?: string) => string;
 }
 
 const esc = (s: string | number | undefined | null) =>
@@ -101,7 +101,7 @@ function buildHTML(
           <div style="background:#f0fdf4;padding:10px 14px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #bbf7d0;">
             <span style="display:inline-block;width:26px;height:26px;line-height:26px;text-align:center;border-radius:50%;background:#14532d;color:#fff;font-size:13px;font-weight:bold;">${i + 1}</span>
             <span style="font-size:17px;font-weight:bold;color:#14532d;">${esc(m.name)}</span>
-            ${m.concentration ? `<span style="font-size:15px;font-weight:bold;color:#15803d;">${esc(m.concentration)} ${esc(L.concentrationUnit)}</span>` : ""}
+            ${m.concentration ? `<span style="font-size:15px;font-weight:bold;color:#15803d;">${esc(L.formatConcentration(m.concentration))}</span>` : ""}
           </div>
           ${grid([
             [T.dose, `${esc(m.dosage)} ${esc(formName)}`],

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { LocalNotificationSchema } from "@capacitor/local-notifications";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { formatConcentration } from "@/lib/concentration";
 import { store } from "@/lib/store";
 import { formatTime12 } from "@/lib/time";
 import { applyDoseChoice, takePendingDosePrompt, type DoseChoice } from "@/lib/notificationActions";
@@ -63,7 +64,7 @@ const DosePromptDialog = () => {
           {items.map(({ med }) => (
             <div key={med!.id} className="rounded-xl border border-border bg-card px-3 py-2">
               <p className="font-semibold text-foreground">
-                {med!.name}{med!.concentration ? ` ${med!.concentration}` : ""}
+                {med!.name}{med!.concentration ? ` ${formatConcentration(med!.concentration, isRTL)}` : ""}
               </p>
               <p className="text-sm text-muted-foreground">
                 {doseDetail(med!, isRTL)}

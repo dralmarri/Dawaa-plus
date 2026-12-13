@@ -11,6 +11,7 @@ import { cancelMedicationNotifications, rescheduleAllNotifications } from "@/lib
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import RefillDialog from "@/components/RefillDialog";
+import { formatConcentration } from "@/lib/concentration";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -36,7 +37,8 @@ const MedicationsPage = () => {
 
   const formMap: Record<string, string> = {
     Pills: t.pills, Capsules: t.capsules, Liquid: t.liquid, Injection: t.injection,
-    Drops: t.drops, Cream: t.cream, Inhaler: t.inhaler, Patches: t.patches,
+    Drops: t.drops, Cream: t.cream, Ointment: t.ointment, Inhaler: t.inhaler, Patches: t.patches,
+    Gel: t.gel, Spray: t.spray, Suppository: t.suppository, Sachet: t.sachet, Effervescent: t.effervescent, Lozenge: t.lozenge,
   };
   const freqMap: Record<string, string> = {
     "Once daily": t.onceDaily, "Twice daily": t.twiceDaily, "Three times daily": t.threeTimesDaily,
@@ -73,7 +75,7 @@ const MedicationsPage = () => {
         settings,
         patientName: name || (isRTL ? "غير محدد" : "Not specified"),
         isRTL,
-        labels: { formMap, freqMap, mealMap, durationLabel, concentrationUnit: t.concentrationUnit },
+        labels: { formMap, freqMap, mealMap, durationLabel, formatConcentration: (c?: string) => formatConcentration(c, isRTL) },
       });
     } catch (e) {
       const msg = String((e as Error)?.message || e).toLowerCase();
@@ -156,7 +158,7 @@ const MedicationsPage = () => {
                       <h3 className="font-bold text-foreground text-lg truncate">
                         {med.name}
                         {med.concentration && (
-                          <span className="text-primary font-bold"> {med.concentration} {t.concentrationUnit}</span>
+                          <span className="text-primary font-bold"> {formatConcentration(med.concentration, isRTL)}</span>
                         )}
                       </h3>
                       <p className="text-sm text-muted-foreground">
@@ -293,7 +295,7 @@ const MedicationsPage = () => {
                   <h3 className="text-xl font-bold text-foreground break-words">
                     {detailMed.name}
                     {detailMed.concentration && (
-                      <span className="text-primary"> {detailMed.concentration} {t.concentrationUnit}</span>
+                      <span className="text-primary"> {formatConcentration(detailMed.concentration, isRTL)}</span>
                     )}
                   </h3>
                   <p className="text-sm text-muted-foreground">{formMap[detailMed.form] || detailMed.form}</p>
@@ -304,7 +306,7 @@ const MedicationsPage = () => {
                 <DetailRow label={t.form} value={formMap[detailMed.form] || detailMed.form} />
                 <DetailRow label={t.dosage} value={`${detailMed.dosage} ${formMap[detailMed.form] || detailMed.form}`} />
                 {detailMed.concentration && (
-                  <DetailRow label={t.concentration} value={`${detailMed.concentration} ${t.concentrationUnit}`} />
+                  <DetailRow label={t.concentration} value={formatConcentration(detailMed.concentration, isRTL)} />
                 )}
                 <DetailRow label={t.frequency} value={freqMap[detailMed.frequency] || detailMed.frequency} />
                 <DetailRow label={t.times} value={formatTimes(detailMed.times, isRTL, " · ")} />

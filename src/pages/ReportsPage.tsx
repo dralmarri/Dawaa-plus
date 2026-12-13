@@ -5,6 +5,7 @@ import { Directory, Filesystem } from "@capacitor/filesystem";
 import { format, subDays, isAfter, parseISO } from "date-fns";
 import PageHeader from "@/components/PageHeader";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { formatConcentration } from "@/lib/concentration";
 import { store } from "@/lib/store";
 import { supabase } from "@/integrations/supabase/client";
 import appIcon from "@/assets/app-icon.png";
@@ -136,7 +137,7 @@ const ReportsPage = () => {
           </tr></thead>
           <tbody>${meds.map((m) => `<tr>
             ${td(m.name)}
-            ${td(`${m.dosage} ${m.concentration || ""}`)}
+            ${td(`${m.dosage} ${formatConcentration(m.concentration, isRTL)}`)}
             ${td(tr(m.frequency))}
             ${td(formatTimes(m.times, isRTL))}
             ${td(m.mealRelation)}

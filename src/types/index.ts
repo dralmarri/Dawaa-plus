@@ -1,7 +1,7 @@
 export interface Medication {
   id: string;
   name: string;
-  form: 'Pills' | 'Capsules' | 'Liquid' | 'Injection' | 'Drops' | 'Cream' | 'Inhaler' | 'Patches';
+  form: 'Pills' | 'Capsules' | 'Liquid' | 'Injection' | 'Drops' | 'Cream' | 'Ointment' | 'Inhaler' | 'Patches' | 'Gel' | 'Spray' | 'Suppository' | 'Sachet' | 'Effervescent' | 'Lozenge';
   dosage: number;
   concentration?: string;
   frequency: string;
