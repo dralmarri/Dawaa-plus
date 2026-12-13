@@ -1,7 +1,9 @@
 import { useMemo } from "react";
-import { subDays, parseISO, format } from "date-fns";
+import { subDays, parseISO } from "date-fns";
 import type { BloodPressureReading } from "@/types";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { bpLevel } from "@/lib/health";
+import { formatDate } from "@/lib/time";
 
 interface Props {
   readings: BloodPressureReading[];
@@ -9,8 +11,9 @@ interface Props {
 
 // Color by systolic category
 function colorFor(sys: number, dia: number): string {
-  if (sys < 120 && dia < 80) return "#16a34a"; // green normal
-  if (sys < 130 && dia < 80) return "#eab308"; // yellow elevated
+  const level = bpLevel(sys, dia);
+  if (level === "normal" || level === "low") return "#16a34a"; // green
+  if (level === "elevated") return "#eab308"; // yellow elevated
   return "#dc2626"; // red high
 }
 
@@ -113,7 +116,7 @@ const BPChart = ({ readings }: Props) => {
             fill="hsl(var(--muted-foreground))"
             textAnchor="middle"
           >
-            {format(parseISO(data[i].date), "MMM d")}
+            {formatDate(data[i].date, "d MMM", isRTL)}
           </text>
         ))}
       </svg>

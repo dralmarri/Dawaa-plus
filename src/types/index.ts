@@ -70,7 +70,8 @@ export interface DoseRecord {
 
 export interface EmergencyContact {
   name: string;
-  phone: string;
+  phone: string; // international format, e.g. +447911123456
+  country?: string; // ISO country picked by the user (several countries share a calling code)
   method: 'whatsapp' | 'sms';
 }
 

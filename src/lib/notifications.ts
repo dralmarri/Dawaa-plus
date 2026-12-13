@@ -6,10 +6,12 @@ import {
   type Schedule,
 } from '@capacitor/local-notifications';
 import { store } from './store';
+import { parseLead, inLabel, MED_LEAD_MAX, APPT_LEAD_MAX } from './reminderLead';
 import type { Medication, Appointment } from '@/types';
 import { formatConcentration } from "@/lib/concentration";
-import { formatTime12 } from "@/lib/time";
-import { formUnit, formatQty, siteLabel, AS_NEEDED } from "@/lib/medDisplay";
+import { formatTime12, formatDate } from "@/lib/time";
+import { formUnit, formatQty, siteLabel, AS_NEEDED, cycleOf, cycleDays, isCycleDay, cycleLabel } from "@/lib/medDisplay";
+import { parseISO } from "date-fns";
 
 // ─────────────────────────────────────────────────────────────────────────
 // Notification design (Dec 2026 redesign)
@@ -98,29 +100,15 @@ function atTime(date: Date, timeStr: string): Date | null {
 }
 
 function parseMinutes(reminderBefore: string): number {
-  const n = Number(reminderBefore);
-  return [0, 5, 10, 15, 30, 60, 120].includes(n) ? n : 5;
+  return Math.min(MED_LEAD_MAX, Math.max(0, parseLead(reminderBefore, 5)));
 }
 
 function parseApptReminderMinutes(reminderBefore: string): number {
-  switch (reminderBefore) {
-    case 'At time': return 0;
-    case '15 minutes': return 15;
-    case '30 minutes': return 30;
-    case '60 minutes': return 60;
-    case '120 minutes': return 120;
-    case '1 day': return 1440;
-    default: return 120;
-  }
+  return Math.min(APPT_LEAD_MAX, Math.max(0, parseLead(reminderBefore, 120)));
 }
 
 function getApptOffsetLabel(minutes: number, isArabic: boolean): string {
-  if (minutes <= 0) return isArabic ? 'الآن' : 'now';
-  if (minutes < 60) return isArabic ? `بعد ${minutes} ${minutes <= 10 ? 'دقائق' : 'دقيقة'}` : `in ${minutes} minutes`;
-  if (minutes === 60) return isArabic ? 'بعد ساعة' : 'in 1 hour';
-  if (minutes === 120) return isArabic ? 'بعد ساعتين' : 'in 2 hours';
-  const hours = Math.round(minutes / 60);
-  return isArabic ? `بعد ${hours} ساعات` : `in ${hours} hours`;
+  return inLabel(minutes, isArabic);
 }
 
 /** Stable numeric ID from a key + suffix. */
@@ -184,7 +172,7 @@ function intervalLabel(frequency: string, isArabic: boolean): string {
     case 'specific_days':
       return isArabic ? 'في أيام محددة' : 'on set days';
     default:
-      return isArabic ? 'مجدولة' : 'scheduled';
+      return cycleLabel(frequency, isArabic) ?? (isArabic ? 'مجدولة' : 'scheduled');
   }
 }
 
@@ -222,24 +210,13 @@ function isMedicationScheduledOnDate(med: Medication, date: Date): boolean {
 
   const target = new Date(date);
   target.setHours(0, 0, 0, 0);
-  const start = new Date(med.startDate);
+  // "yyyy-MM-dd" read as a local date, so it doesn't shift a day west of UTC.
+  const start = parseISO(med.startDate);
   start.setHours(0, 0, 0, 0);
   if (target < start) return false;
 
-  const diffDays = Math.round((target.getTime() - start.getTime()) / (24 * 60 * 60 * 1000));
-  switch (med.frequency) {
-    case 'Every week':
-    case 'weekly':
-      return diffDays % 7 === 0;
-    case 'Every 2 weeks':
-    case 'every_two_weeks':
-      return diffDays % 14 === 0;
-    case 'Every month':
-    case 'monthly':
-      return target.getDate() === start.getDate();
-    default:
-      return true;
-  }
+  const cycle = cycleOf(med.frequency);
+  return cycle ? isCycleDay(cycle, start, target) : true;
 }
 
 function compareTime(a: string, b: string): number {
@@ -397,12 +374,15 @@ export async function scheduleMedicationNotifications() {
   if (status.display !== 'granted') return;
 
   const settings = store.getSettings();
-  if (!settings.notifications) return;
+  // The "medication reminders" switch only silences medication reminders
+  // (doses, low stock, expiry). Measurement and appointment reminders have
+  // their own switches and must keep working.
+  const medicationRemindersOn = !!settings.notifications;
 
   const isArabic = settings.language === 'ar';
   await registerActionTypes(isArabic);
 
-  const medications = store.getMedications();
+  const medications = medicationRemindersOn ? store.getMedications() : [];
   const reminderMinutes = parseMinutes(settings.reminderBefore);
   const now = new Date();
   const todayStr = ymd(now);
@@ -642,12 +622,10 @@ export async function scheduleMedicationNotifications() {
   const lowStockMeds = medications.filter(med => {
     const timesPerDay = med.times.length || 1;
     let twoMonthSupply: number;
-    switch (med.frequency) {
-      case 'Every week': twoMonthSupply = timesPerDay * 8; break;
-      case 'Every 2 weeks': twoMonthSupply = timesPerDay * 4; break;
-      case 'Every month': twoMonthSupply = timesPerDay * 2; break;
-      default: twoMonthSupply = timesPerDay * 60; break;
-    }
+    const cycle = cycleOf(med.frequency);
+    if (cycle) twoMonthSupply = timesPerDay * Math.max(1, 60 / cycleDays(cycle));
+    else if (med.frequency === 'Specific days') twoMonthSupply = timesPerDay * (med.daysOfWeek?.length || 7) * 9;
+    else twoMonthSupply = timesPerDay * 60;
     twoMonthSupply *= med.dosage > 0 ? med.dosage : 1;
     return med.stock > 0 && (med.stock / twoMonthSupply) <= 0.2;
   });
@@ -745,17 +723,18 @@ export async function scheduleMedicationNotifications() {
         3);
     }
 
-    // c) User-chosen reminder (at time / 15 / 30 / 60 / 120 minutes before)
+    // c) User-chosen reminder (presets or any custom lead time)
     const chosenMinutes = parseApptReminderMinutes(appt.reminderBefore || '120 minutes');
     if (chosenMinutes !== 1440) {
       const offsetLabel = getApptOffsetLabel(chosenMinutes, isArabic);
+      const dayLabel = chosenMinutes >= 12 * 60 ? `${formatDate(apptDate, 'EEEE d MMMM', isArabic)} ` : '';
       push('chosen-before', addMinutes(apptDate, -chosenMinutes),
         chosenMinutes === 0
           ? (isArabic ? `🏥 حان موعد ${appt.specialty} الآن` : `🏥 ${appt.specialty} appointment now`)
           : (isArabic ? `🏥 موعد ${appt.specialty} ${offsetLabel}` : `🏥 ${appt.specialty} appointment ${offsetLabel}`),
         isArabic
-          ? `${what}\n🕒 الساعة ${timeLabel}${where}`
-          : `${what}\n🕒 At ${timeLabel}${where}`,
+          ? `${what}\n🕒 ${dayLabel}الساعة ${timeLabel}${where}`
+          : `${what}\n🕒 ${dayLabel}at ${timeLabel}${where}`,
         2);
     }
   });

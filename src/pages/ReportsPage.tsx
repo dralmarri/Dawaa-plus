@@ -13,7 +13,8 @@ import UserProfileDialog from "@/components/UserProfileDialog";
 import { countProfileFilled, PROFILE_TOTAL, diseaseOptions } from "@/lib/profile";
 import { toast } from "sonner";
 import { formatTime12, formatTimes } from "@/lib/time";
-import { formatQty } from "@/lib/medDisplay";
+import { formatQty, cycleLabel, AS_NEEDED } from "@/lib/medDisplay";
+import { getSugarUnit, formatSugar } from "@/lib/health";
 
 const ReportsPage = () => {
   const { isRTL } = useLanguage();
@@ -112,11 +113,17 @@ const ReportsPage = () => {
       "Twice daily": { ar: "مرتين يومياً", en: "Twice daily" },
       "Three times daily": { ar: "ثلاث مرات يومياً", en: "Three times daily" },
       "Four times daily": { ar: "أربع مرات يومياً", en: "Four times daily" },
+      "Every X hours": { ar: "كل عدد من الساعات", en: "Every few hours" },
+      "Specific days": { ar: "في أيام محددة", en: "On set days" },
+      "Every week": { ar: "كل أسبوع", en: "Every week" },
+      "Every 2 weeks": { ar: "كل أسبوعين", en: "Every 2 weeks" },
+      "Every month": { ar: "كل شهر", en: "Every month" },
+      [AS_NEEDED]: { ar: "عند اللزوم", en: "As needed" },
       daily: { ar: "يومياً", en: "Daily" },
       weekly: { ar: "أسبوعياً", en: "Weekly" },
       monthly: { ar: "شهرياً", en: "Monthly" },
     };
-    const tr = (key: string) => freqLabel[key]?.[isRTL ? "ar" : "en"] || key;
+    const tr = (key: string) => freqLabel[key]?.[isRTL ? "ar" : "en"] || cycleLabel(key, isRTL) || key;
 
     const th = (label: string) =>
       `<th style="border:1px solid #d1d5db;background:#dcfce7;padding:8px;text-align:${align};font-size:12px;color:#14532d;">${label}</th>`;
@@ -249,13 +256,13 @@ const ReportsPage = () => {
           <thead><tr>
             ${th(isRTL ? "التاريخ" : "Date")}
             ${th(isRTL ? "الوقت" : "Time")}
-            ${th(isRTL ? "القراءة (mg/dL)" : "Value (mg/dL)")}
+            ${th(isRTL ? `القراءة (${getSugarUnit()})` : `Value (${getSugarUnit()})`)}
             ${th(isRTL ? "وقت القياس" : "When")}
           </tr></thead>
           <tbody>${bs30.map((r) => `<tr>
             ${td(r.date)}
             ${td(formatTime12(r.time, isRTL))}
-            ${td(`<strong>${r.value}</strong>`)}
+            ${td(`<strong>${formatSugar(r.value, getSugarUnit())}</strong>`)}
             ${td(bsPeriodLabel[r.period]?.[isRTL ? "ar" : "en"] || r.period)}
           </tr>`).join("")}</tbody>
         </table>`;
@@ -275,7 +282,7 @@ const ReportsPage = () => {
             ${td(formatTime12(r.time, isRTL))}
             ${td(`<strong>${r.systolic}</strong>`)}
             ${td(`<strong>${r.diastolic}</strong>`)}
-            ${td(r.heartRate ?? "—")}
+            ${td(r.heartRate > 0 ? r.heartRate : "—")}
           </tr>`).join("")}</tbody>
         </table>`;
 

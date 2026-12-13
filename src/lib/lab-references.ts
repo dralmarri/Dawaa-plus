@@ -1,18 +1,33 @@
 // Normal reference ranges for common lab tests
+export interface LabRange { min: number; max: number }
+
+/** Another unit a lab may report in: value_in_alt = value × factor + offset. */
+export interface AltUnit { unit: string; factor: number; offset?: number }
+
 export interface LabReference {
   name: string;
   aliases: string[];
   unit: string;
-  normalRange: { min: number; max: number };
+  normalRange: LabRange;
   category: string;
+  /** Other units the result may come in (for example mmol/L). */
+  alt?: AltUnit[];
+  /** Ranges that differ for men and women. */
+  male?: LabRange;
+  female?: LabRange;
 }
+
+/** A range with no upper limit (for example HDL). */
+export const NO_UPPER = 9999;
+
+export type LabSex = "male" | "female";
 
 export const labReferences: LabReference[] = [
   // Complete Blood Count (CBC)
   { name: "WBC", aliases: ["white blood cells", "white blood cell count", "wbc count", "leucocytes", "wbcs", "wacs"], unit: "×10³/µL", normalRange: { min: 4.0, max: 11.0 }, category: "CBC" },
-  { name: "RBC", aliases: ["red blood cells", "red blood cell count", "rbc count", "erythrocytes", "rbcs", "hicind"], unit: "×10⁶/µL", normalRange: { min: 4.5, max: 5.5 }, category: "CBC" },
-  { name: "Hemoglobin", aliases: ["hgb", "haemoglobin", "hemoglobin"], unit: "g/dL", normalRange: { min: 12.0, max: 17.5 }, category: "CBC" },
-  { name: "Hematocrit", aliases: ["hct", "packed cell volume", "pcv"], unit: "%", normalRange: { min: 36, max: 50 }, category: "CBC" },
+  { name: "RBC", aliases: ["red blood cells", "red blood cell count", "rbc count", "erythrocytes", "rbcs", "hicind"], unit: "×10⁶/µL", normalRange: { min: 4.5, max: 5.5 }, category: "CBC", male: { min: 4.7, max: 6.1 }, female: { min: 4.2, max: 5.4 } },
+  { name: "Hemoglobin", aliases: ["hgb", "haemoglobin", "hemoglobin"], unit: "g/dL", normalRange: { min: 12.0, max: 17.5 }, category: "CBC", alt: [{ unit: "g/L", factor: 10 }, { unit: "mmol/L", factor: 0.6206 }], male: { min: 13.5, max: 17.5 }, female: { min: 12.0, max: 15.5 } },
+  { name: "Hematocrit", aliases: ["hct", "packed cell volume", "pcv"], unit: "%", normalRange: { min: 36, max: 50 }, category: "CBC", alt: [{ unit: "L/L", factor: 0.01 }], male: { min: 41, max: 50 }, female: { min: 36, max: 44 } },
   { name: "Platelets", aliases: ["plt", "platelet count", "thrombocytes", "platey", "platel"], unit: "×10³/µL", normalRange: { min: 150, max: 400 }, category: "CBC" },
   { name: "MCV", aliases: ["mean corpuscular volume"], unit: "fL", normalRange: { min: 80, max: 100 }, category: "CBC" },
   { name: "MCH", aliases: ["mean corpuscular hemoglobin"], unit: "pg", normalRange: { min: 27, max: 33 }, category: "CBC" },
@@ -35,54 +50,54 @@ export const labReferences: LabReference[] = [
   { name: "ALT", aliases: ["alanine aminotransferase", "sgpt", "gpt"], unit: "U/L", normalRange: { min: 7, max: 56 }, category: "Liver" },
   { name: "AST", aliases: ["aspartate aminotransferase", "sgot", "got"], unit: "U/L", normalRange: { min: 10, max: 40 }, category: "Liver" },
   { name: "ALP", aliases: ["alkaline phosphatase"], unit: "U/L", normalRange: { min: 44, max: 147 }, category: "Liver" },
-  { name: "Bilirubin Total", aliases: ["total bilirubin", "tbil", "t.bil"], unit: "mg/dL", normalRange: { min: 0.1, max: 1.2 }, category: "Liver" },
-  { name: "Bilirubin Direct", aliases: ["direct bilirubin", "dbil", "d.bil", "conjugated bilirubin"], unit: "mg/dL", normalRange: { min: 0, max: 0.3 }, category: "Liver" },
-  { name: "Albumin", aliases: ["alb"], unit: "g/dL", normalRange: { min: 3.5, max: 5.5 }, category: "Liver" },
-  { name: "Total Protein", aliases: ["tp", "protein total"], unit: "g/dL", normalRange: { min: 6.0, max: 8.3 }, category: "Liver" },
+  { name: "Bilirubin Total", aliases: ["total bilirubin", "tbil", "t.bil"], unit: "mg/dL", normalRange: { min: 0.1, max: 1.2 }, category: "Liver", alt: [{ unit: "µmol/L", factor: 17.1 }] },
+  { name: "Bilirubin Direct", aliases: ["direct bilirubin", "dbil", "d.bil", "conjugated bilirubin"], unit: "mg/dL", normalRange: { min: 0, max: 0.3 }, category: "Liver", alt: [{ unit: "µmol/L", factor: 17.1 }] },
+  { name: "Albumin", aliases: ["alb"], unit: "g/dL", normalRange: { min: 3.5, max: 5.5 }, category: "Liver", alt: [{ unit: "g/L", factor: 10 }] },
+  { name: "Total Protein", aliases: ["tp", "protein total"], unit: "g/dL", normalRange: { min: 6.0, max: 8.3 }, category: "Liver", alt: [{ unit: "g/L", factor: 10 }] },
   { name: "GGT", aliases: ["gamma-glutamyl transferase", "gamma gt"], unit: "U/L", normalRange: { min: 9, max: 48 }, category: "Liver" },
 
   // Kidney Function
-  { name: "Creatinine", aliases: ["creat", "creatinine", "serum creatinine"], unit: "mg/dL", normalRange: { min: 0.7, max: 1.3 }, category: "Kidney" },
-  { name: "BUN", aliases: ["blood urea nitrogen", "urea nitrogen"], unit: "mg/dL", normalRange: { min: 7, max: 20 }, category: "Kidney" },
-  { name: "Urea", aliases: ["blood urea"], unit: "mg/dL", normalRange: { min: 15, max: 45 }, category: "Kidney" },
-  { name: "Uric Acid", aliases: ["urate"], unit: "mg/dL", normalRange: { min: 3.5, max: 7.2 }, category: "Kidney" },
+  { name: "Creatinine", aliases: ["creat", "creatinine", "serum creatinine"], unit: "mg/dL", normalRange: { min: 0.7, max: 1.3 }, category: "Kidney", alt: [{ unit: "µmol/L", factor: 88.4 }], male: { min: 0.74, max: 1.35 }, female: { min: 0.59, max: 1.04 } },
+  { name: "BUN", aliases: ["blood urea nitrogen", "urea nitrogen"], unit: "mg/dL", normalRange: { min: 7, max: 20 }, category: "Kidney", alt: [{ unit: "mmol/L", factor: 0.357 }] },
+  { name: "Urea", aliases: ["blood urea"], unit: "mg/dL", normalRange: { min: 15, max: 45 }, category: "Kidney", alt: [{ unit: "mmol/L", factor: 0.1665 }] },
+  { name: "Uric Acid", aliases: ["urate"], unit: "mg/dL", normalRange: { min: 3.5, max: 7.2 }, category: "Kidney", alt: [{ unit: "µmol/L", factor: 59.48 }], male: { min: 3.4, max: 7.0 }, female: { min: 2.4, max: 6.0 } },
   { name: "eGFR", aliases: ["estimated glomerular filtration rate", "gfr"], unit: "mL/min", normalRange: { min: 90, max: 120 }, category: "Kidney" },
 
   // Lipid Panel
-  { name: "Total Cholesterol", aliases: ["cholesterol", "tc", "chol"], unit: "mg/dL", normalRange: { min: 0, max: 200 }, category: "Lipids" },
-  { name: "LDL", aliases: ["ldl cholesterol", "low density lipoprotein", "ldl-c"], unit: "mg/dL", normalRange: { min: 0, max: 100 }, category: "Lipids" },
-  { name: "HDL", aliases: ["hdl cholesterol", "high density lipoprotein", "hdl-c"], unit: "mg/dL", normalRange: { min: 40, max: 60 }, category: "Lipids" },
-  { name: "Triglycerides", aliases: ["tg", "trigs"], unit: "mg/dL", normalRange: { min: 0, max: 150 }, category: "Lipids" },
+  { name: "Total Cholesterol", aliases: ["cholesterol", "tc", "chol"], unit: "mg/dL", normalRange: { min: 0, max: 200 }, category: "Lipids", alt: [{ unit: "mmol/L", factor: 0.02586 }] },
+  { name: "LDL", aliases: ["ldl cholesterol", "low density lipoprotein", "ldl-c"], unit: "mg/dL", normalRange: { min: 0, max: 100 }, category: "Lipids", alt: [{ unit: "mmol/L", factor: 0.02586 }] },
+  { name: "HDL", aliases: ["hdl cholesterol", "high density lipoprotein", "hdl-c"], unit: "mg/dL", normalRange: { min: 40, max: NO_UPPER }, category: "Lipids", male: { min: 40, max: NO_UPPER }, female: { min: 50, max: NO_UPPER }, alt: [{ unit: "mmol/L", factor: 0.02586 }] },
+  { name: "Triglycerides", aliases: ["tg", "trigs"], unit: "mg/dL", normalRange: { min: 0, max: 150 }, category: "Lipids", alt: [{ unit: "mmol/L", factor: 0.01129 }] },
 
   // Diabetes
-  { name: "Glucose Fasting", aliases: ["fasting glucose", "fbs", "fasting blood sugar", "glucose"], unit: "mg/dL", normalRange: { min: 70, max: 100 }, category: "Diabetes" },
-  { name: "HbA1c", aliases: ["hemoglobin a1c", "glycated hemoglobin", "hba1c"], unit: "%", normalRange: { min: 4.0, max: 5.6 }, category: "Diabetes" },
+  { name: "Glucose Fasting", aliases: ["fasting glucose", "fbs", "fasting blood sugar", "glucose"], unit: "mg/dL", normalRange: { min: 70, max: 100 }, category: "Diabetes", alt: [{ unit: "mmol/L", factor: 0.0555 }] },
+  { name: "HbA1c", aliases: ["hemoglobin a1c", "glycated hemoglobin", "hba1c"], unit: "%", normalRange: { min: 4.0, max: 5.6 }, category: "Diabetes", alt: [{ unit: "mmol/mol", factor: 10.929, offset: -23.5 }] },
 
   // Thyroid
   { name: "TSH", aliases: ["thyroid stimulating hormone", "thyrotropin"], unit: "mIU/L", normalRange: { min: 0.4, max: 4.0 }, category: "Thyroid" },
-  { name: "Free T4", aliases: ["ft4", "free thyroxine", "t4 free"], unit: "ng/dL", normalRange: { min: 0.8, max: 1.8 }, category: "Thyroid" },
-  { name: "Free T3", aliases: ["ft3", "free triiodothyronine", "t3 free"], unit: "pg/mL", normalRange: { min: 2.3, max: 4.2 }, category: "Thyroid" },
+  { name: "Free T4", aliases: ["ft4", "free thyroxine", "t4 free"], unit: "ng/dL", normalRange: { min: 0.8, max: 1.8 }, category: "Thyroid", alt: [{ unit: "pmol/L", factor: 12.87 }] },
+  { name: "Free T3", aliases: ["ft3", "free triiodothyronine", "t3 free"], unit: "pg/mL", normalRange: { min: 2.3, max: 4.2 }, category: "Thyroid", alt: [{ unit: "pmol/L", factor: 1.536 }] },
 
   // Electrolytes
   { name: "Sodium", aliases: ["na", "na+"], unit: "mEq/L", normalRange: { min: 136, max: 145 }, category: "Electrolytes" },
   { name: "Potassium", aliases: ["k", "k+"], unit: "mEq/L", normalRange: { min: 3.5, max: 5.0 }, category: "Electrolytes" },
   { name: "Chloride", aliases: ["cl", "cl-"], unit: "mEq/L", normalRange: { min: 98, max: 106 }, category: "Electrolytes" },
-  { name: "Calcium", aliases: ["ca", "ca2+", "ca++"], unit: "mg/dL", normalRange: { min: 8.5, max: 10.5 }, category: "Electrolytes" },
-  { name: "Magnesium", aliases: ["mg", "mg2+"], unit: "mg/dL", normalRange: { min: 1.7, max: 2.2 }, category: "Electrolytes" },
-  { name: "Phosphorus", aliases: ["phos", "phosphate"], unit: "mg/dL", normalRange: { min: 2.5, max: 4.5 }, category: "Electrolytes" },
+  { name: "Calcium", aliases: ["ca", "ca2+", "ca++"], unit: "mg/dL", normalRange: { min: 8.5, max: 10.5 }, category: "Electrolytes", alt: [{ unit: "mmol/L", factor: 0.2495 }] },
+  { name: "Magnesium", aliases: ["mg", "mg2+"], unit: "mg/dL", normalRange: { min: 1.7, max: 2.2 }, category: "Electrolytes", alt: [{ unit: "mmol/L", factor: 0.4114 }] },
+  { name: "Phosphorus", aliases: ["phos", "phosphate"], unit: "mg/dL", normalRange: { min: 2.5, max: 4.5 }, category: "Electrolytes", alt: [{ unit: "mmol/L", factor: 0.3229 }] },
 
   // Iron
-  { name: "Iron", aliases: ["serum iron", "fe"], unit: "µg/dL", normalRange: { min: 60, max: 170 }, category: "Iron" },
-  { name: "Ferritin", aliases: ["serum ferritin"], unit: "ng/mL", normalRange: { min: 12, max: 300 }, category: "Iron" },
-  { name: "TIBC", aliases: ["total iron binding capacity"], unit: "µg/dL", normalRange: { min: 250, max: 370 }, category: "Iron" },
+  { name: "Iron", aliases: ["serum iron", "fe"], unit: "µg/dL", normalRange: { min: 60, max: 170 }, category: "Iron", alt: [{ unit: "µmol/L", factor: 0.179 }] },
+  { name: "Ferritin", aliases: ["serum ferritin"], unit: "ng/mL", normalRange: { min: 12, max: 300 }, category: "Iron", male: { min: 24, max: 336 }, female: { min: 11, max: 307 } },
+  { name: "TIBC", aliases: ["total iron binding capacity"], unit: "µg/dL", normalRange: { min: 250, max: 370 }, category: "Iron", alt: [{ unit: "µmol/L", factor: 0.179 }] },
 
   // Vitamins
-  { name: "Vitamin D", aliases: ["25-oh vitamin d", "25-hydroxyvitamin d", "vit d", "vitamin d3"], unit: "ng/mL", normalRange: { min: 30, max: 100 }, category: "Vitamins" },
-  { name: "Vitamin B12", aliases: ["cobalamin", "vit b12"], unit: "pg/mL", normalRange: { min: 200, max: 900 }, category: "Vitamins" },
-  { name: "Folate", aliases: ["folic acid", "vitamin b9"], unit: "ng/mL", normalRange: { min: 2.7, max: 17.0 }, category: "Vitamins" },
+  { name: "Vitamin D", aliases: ["25-oh vitamin d", "25-hydroxyvitamin d", "vit d", "vitamin d3"], unit: "ng/mL", normalRange: { min: 30, max: 100 }, category: "Vitamins", alt: [{ unit: "nmol/L", factor: 2.496 }] },
+  { name: "Vitamin B12", aliases: ["cobalamin", "vit b12"], unit: "pg/mL", normalRange: { min: 200, max: 900 }, category: "Vitamins", alt: [{ unit: "pmol/L", factor: 0.738 }] },
+  { name: "Folate", aliases: ["folic acid", "vitamin b9"], unit: "ng/mL", normalRange: { min: 2.7, max: 17.0 }, category: "Vitamins", alt: [{ unit: "nmol/L", factor: 2.266 }] },
 
   // Inflammation
-  { name: "CRP", aliases: ["c-reactive protein", "c reactive protein"], unit: "mg/L", normalRange: { min: 0, max: 3.0 }, category: "Inflammation" },
+  { name: "CRP", aliases: ["c-reactive protein", "c reactive protein"], unit: "mg/L", normalRange: { min: 0, max: 3.0 }, category: "Inflammation", alt: [{ unit: "mg/dL", factor: 0.1 }] },
   { name: "ESR", aliases: ["erythrocyte sedimentation rate", "sed rate"], unit: "mm/hr", normalRange: { min: 0, max: 20 }, category: "Inflammation" },
 
   // Coagulation
@@ -103,8 +118,9 @@ export interface AnalyzedResult {
   testName: string;
   value: number;
   unit: string;
-  normalRange: { min: number; max: number };
-  status: "normal" | "low" | "high";
+  normalRange: LabRange;
+  /** "unknown": the app has no reference range for this test. */
+  status: "normal" | "low" | "high" | "unknown";
   category: string;
 }
 
@@ -117,19 +133,51 @@ export function matchLabTest(name: string): LabReference | null {
   ) || null;
 }
 
-export function analyzeValue(testName: string, value: number): AnalyzedResult | null {
+/** Units a test can be entered in, the reference unit first. */
+export const unitsFor = (ref: LabReference): string[] => [ref.unit, ...(ref.alt ?? []).map((a) => a.unit)];
+
+const round = (n: number) => {
+  if (n >= NO_UPPER) return NO_UPPER;
+  const digits = Math.abs(n) >= 100 ? 0 : Math.abs(n) >= 10 ? 1 : 2;
+  const f = 10 ** digits;
+  return Math.round(n * f) / f;
+};
+
+/** The normal range for this person, in the given unit. */
+export function rangeFor(ref: LabReference, sex?: LabSex, unit?: string): LabRange {
+  const base = (sex && ref[sex]) || ref.normalRange;
+  const alt = unit && unit !== ref.unit ? ref.alt?.find((a) => a.unit === unit) : undefined;
+  if (!alt) return base;
+  const conv = (v: number) => (v >= NO_UPPER ? NO_UPPER : round(v * alt.factor + (alt.offset ?? 0)));
+  return { min: Math.max(0, conv(base.min)), max: conv(base.max) };
+}
+
+/** "40 - 60", "≥ 40" or "≤ 200". */
+export function formatRange(r: LabRange): string {
+  if (r.max >= NO_UPPER) return `≥ ${r.min}`;
+  if (r.min === 0) return `≤ ${r.max}`;
+  return `${r.min} - ${r.max}`;
+}
+
+export function analyzeValue(
+  testName: string,
+  value: number,
+  opts: { unit?: string; sex?: LabSex } = {},
+): AnalyzedResult | null {
   const ref = matchLabTest(testName);
   if (!ref) return null;
+  const unit = opts.unit && unitsFor(ref).includes(opts.unit) ? opts.unit : ref.unit;
+  const range = rangeFor(ref, opts.sex, unit);
 
-  let status: "normal" | "low" | "high" = "normal";
-  if (value < ref.normalRange.min) status = "low";
-  else if (value > ref.normalRange.max) status = "high";
+  let status: AnalyzedResult["status"] = "normal";
+  if (value < range.min) status = "low";
+  else if (value > range.max) status = "high";
 
   return {
     testName: ref.name,
     value,
-    unit: ref.unit,
-    normalRange: ref.normalRange,
+    unit,
+    normalRange: range,
     status,
     category: ref.category,
   };

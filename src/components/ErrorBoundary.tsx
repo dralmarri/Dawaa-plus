@@ -9,6 +9,16 @@ interface State {
   error?: Error;
 }
 
+function prefersArabic(): boolean {
+  try {
+    const raw = localStorage.getItem("dawaa_settings");
+    if (raw) return JSON.parse(raw)?.language === "ar";
+  } catch {
+    // ignore
+  }
+  return typeof navigator !== "undefined" && (navigator.language || "").toLowerCase().startsWith("ar");
+}
+
 class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props);
@@ -46,17 +56,16 @@ class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6" dir="auto">
+        <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6" dir={prefersArabic() ? "rtl" : "ltr"}>
           <div className="text-center max-w-sm">
             <div className="text-6xl mb-4">💊</div>
-            <h1 className="text-2xl font-bold text-gray-900 mb-2">Dawaa+</h1>
-            <p className="text-gray-600 mb-2">حدث خطأ غير متوقع</p>
-            <p className="text-gray-500 text-sm mb-6">An unexpected error occurred</p>
+            <h1 className="text-2xl font-bold text-gray-900 mb-2" dir="ltr">Dawaa+</h1>
+            <p className="text-gray-600 mb-6">{prefersArabic() ? "حدث خطأ غير متوقع" : "An unexpected error occurred"}</p>
             <button
               onClick={this.handleReload}
               className="px-6 py-3 bg-blue-600 text-white rounded-xl font-semibold hover:bg-blue-700 transition-colors"
             >
-              إعادة تحميل / Reload
+              {prefersArabic() ? "إعادة التحميل" : "Reload"}
             </button>
           </div>
         </div>

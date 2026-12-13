@@ -3,6 +3,7 @@ import { subDays, format, parseISO } from "date-fns";
 import { TrendingUp } from "lucide-react";
 import { store } from "@/lib/store";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { formatDate } from "@/lib/time";
 
 type Period = "week" | "month";
 
@@ -44,12 +45,12 @@ const AdherenceStats = ({ period, onTogglePeriod }: Props) => {
         date: ds,
         taken: dayRecs.filter((r) => r.status === "taken").length,
         missed: dayRecs.filter((r) => r.status === "missed").length,
-        label: format(d, period === "week" ? "EEE" : "d"),
+        label: formatDate(d, period === "week" ? "EEE" : "d", isRTL),
       });
     }
 
     return { taken, missed, total, pct, byDay };
-  }, [records, period]);
+  }, [records, period, isRTL]);
 
   const scoreColor =
     stats.pct >= 85 ? "text-success" :

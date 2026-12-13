@@ -29,11 +29,11 @@ const AuthPage = ({ onSkip, onSignedIn }: AuthPageProps) => {
     setLocalError(null);
     if (mode === "register") {
       if (password.length < 6) {
-        setLocalError("Password must be at least 6 characters");
+        setLocalError(isRTL ? "يجب ألا تقل كلمة المرور عن 6 أحرف" : "Password must be at least 6 characters");
         return;
       }
       if (password !== confirmPassword) {
-        setLocalError("Passwords do not match");
+        setLocalError(isRTL ? "كلمتا المرور غير متطابقتين" : "Passwords do not match");
         return;
       }
     }
@@ -160,7 +160,7 @@ const AuthPage = ({ onSkip, onSignedIn }: AuthPageProps) => {
             {mode === "register" && (
               <div className="mt-2">
                 <p className={`text-xs flex items-center gap-1.5 ${password.length >= 6 ? "text-green-600" : "text-muted-foreground"}`}>
-                  {password.length >= 6 ? "✓" : "•"} At least 6 characters
+                  {password.length >= 6 ? "✓" : "•"} {isRTL ? "6 أحرف على الأقل" : "At least 6 characters"}
                 </p>
               </div>
             )}

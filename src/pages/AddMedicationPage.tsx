@@ -9,6 +9,7 @@ import {
 } from "@/lib/concentration";
 import {
   AS_NEEDED, WEEKDAYS, INTERVAL_HOURS, buildIntervalTimes, deriveIntervalHours, sitesForForm, siteLabel, formUnit,
+  CYCLE_FREQUENCIES, EVERY_N_DAYS, everyNDays, parseEveryNDays,
 } from "@/lib/medDisplay";
 import MedicationImageUpload from "@/components/MedicationImageUpload";
 import { store } from "@/lib/store";
@@ -139,6 +140,8 @@ const AddMedicationPage = () => {
   // Kept as text so "0.5" or "½" can be typed.
   const [dosageText, setDosageText] = useState("1");
   const [intervalHours, setIntervalHours] = useState(8);
+  // For "Every N days": how many days between doses.
+  const [everyDaysText, setEveryDaysText] = useState("3");
   const [daysOfWeek, setDaysOfWeek] = useState<number[]>([]);
   const [applicationSite, setApplicationSite] = useState<ApplicationSite | "">("");
   const [frequency, setFrequency] = useState("Once daily");
@@ -174,7 +177,13 @@ const AddMedicationPage = () => {
       setConcentrationUnit(unitsForForm(editingMedication.form)[0]);
       setLegacyConcentration(parsed.value || null);
     }
-    setFrequency(editingMedication.frequency);
+    const nDays = parseEveryNDays(editingMedication.frequency);
+    if (nDays) {
+      setFrequency(EVERY_N_DAYS);
+      setEveryDaysText(String(nDays));
+    } else {
+      setFrequency(editingMedication.frequency);
+    }
     setTimes(editingMedication.times);
     setStartDate(editingMedication.startDate || format(new Date(), "yyyy-MM-dd"));
     setMealRelation(editingMedication.mealRelation);
@@ -226,6 +235,9 @@ const AddMedicationPage = () => {
     "Every week": t.everyWeek,
     "Every 2 weeks": t.every2Weeks,
     "Every month": t.everyMonth,
+    "Every 3 months": t.every3Months,
+    "Every 6 months": t.every6Months,
+    [EVERY_N_DAYS]: t.everyNDays,
     [AS_NEEDED]: t.asNeeded,
   };
   const freqOptions = Object.keys(freqMap);
@@ -238,7 +250,10 @@ const AddMedicationPage = () => {
   };
   const mealOptions = Object.keys(mealMap);
 
-  const isNonDaily = ["Every week", "Every 2 weeks", "Every month"].includes(frequency);
+  const isNonDaily = CYCLE_FREQUENCIES.includes(frequency);
+  const isEveryNDays = frequency === EVERY_N_DAYS;
+  const everyDays = Number(normalizeNumber(everyDaysText));
+  const everyDaysValid = !isEveryNDays || (Number.isInteger(everyDays) && everyDays >= 2 && everyDays <= 365);
   const isInterval = frequency === "Every X hours";
   const isSpecificDays = frequency === "Specific days";
   const isAsNeeded = frequency === AS_NEEDED;
@@ -257,6 +272,9 @@ const AddMedicationPage = () => {
       "Every week": ["08:00"],
       "Every 2 weeks": ["08:00"],
       "Every month": ["08:00"],
+      "Every 3 months": ["08:00"],
+      "Every 6 months": ["08:00"],
+      [EVERY_N_DAYS]: ["08:00"],
     };
     if (frequency === "Every X hours") {
       setTimes((prev) => buildIntervalTimes(prev[0] ?? "08:00", intervalHours));
@@ -289,7 +307,7 @@ const AddMedicationPage = () => {
       concentration: keepLegacyConcentration
         ? legacyConcentration ?? undefined
         : serializeConcentration(concentration, concentrationUnit),
-      frequency,
+      frequency: isEveryNDays ? everyNDays(everyDays) : frequency,
       times: isAsNeeded ? [] : times,
       daysOfWeek: isSpecificDays ? [...daysOfWeek].sort((a, b) => a - b) : undefined,
       applicationSite: applicationSite && siteOptions.includes(applicationSite) ? applicationSite : undefined,
@@ -322,7 +340,7 @@ const AddMedicationPage = () => {
   const keepLegacyConcentration = legacyConcentration !== null && concentration === legacyConcentration;
   const concentrationValid = keepLegacyConcentration || isValidConcentrationValue(concentration);
   const daysValid = !isSpecificDays || daysOfWeek.length > 0;
-  const canSave = name.trim().length > 0 && concentrationValid && dosageValid && daysValid;
+  const canSave = name.trim().length > 0 && concentrationValid && dosageValid && daysValid && everyDaysValid;
 
   const allowedUnits = unitsForForm(form);
   const unitOptions = (allowedUnits.includes(concentrationUnit as never)
@@ -471,6 +489,21 @@ const AddMedicationPage = () => {
               isRTL={isRTL}
             />
           </div>
+          {isEveryNDays && (
+            <div>
+              <label className="text-base font-bold text-foreground block mb-2">{t.everyHowManyDays}</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={everyDaysText}
+                onChange={(e) => setEveryDaysText(e.target.value)}
+                className={inputCls}
+              />
+              {!everyDaysValid && (
+                <p className="text-xs text-destructive mt-1">{isRTL ? "أدخل عدداً من 2 إلى 365" : "Enter a number from 2 to 365"}</p>
+              )}
+            </div>
+          )}
           {isNonDaily && (
             <div>
               <label className="text-base font-bold text-foreground block mb-2">{t.startDate}</label>

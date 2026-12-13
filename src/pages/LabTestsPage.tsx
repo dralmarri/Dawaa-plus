@@ -5,7 +5,11 @@ import { format } from "date-fns";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { analyzeValue, labReferences, type AnalyzedResult } from "@/lib/lab-references";
+import {
+  analyzeValue, labReferences, rangeFor, formatRange, unitsFor, matchLabTest,
+  type AnalyzedResult, type LabSex,
+} from "@/lib/lab-references";
+import { formatDate } from "@/lib/time";
 import type { LabTest } from "@/types";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { toast } from "sonner";
@@ -19,7 +23,23 @@ interface ManualEntry {
   testName: string;
   value: string;
   isCustom: boolean;
+  /** Unit the value was typed in; the reference unit when empty. */
+  unit?: string;
 }
+
+// Which normal ranges to use for tests that differ by sex. Kept on the device.
+const LAB_SEX_KEY = "dawaa_lab_sex";
+const readLabSex = (): LabSex | "" => {
+  try {
+    const v = localStorage.getItem(LAB_SEX_KEY);
+    return v === "male" || v === "female" ? v : "";
+  } catch {
+    return "";
+  }
+};
+
+const escapeHtml = (v: string) =>
+  v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 // ── Multi-file encoding ────────────────────────────────────────────
 // The `fileUrl` field / Supabase `file_url` column holds a single string.
@@ -230,6 +250,12 @@ const LabTestsPage = () => {
   const [pdfLoading, setPdfLoading] = useState(false);
   const [listSearch, setListSearch] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [labSex, setLabSexState] = useState<LabSex | "">(readLabSex());
+  const setLabSex = (v: LabSex | "") => {
+    setLabSexState(v);
+    try { localStorage.setItem(LAB_SEX_KEY, v); } catch { /* ignore */ }
+  };
+  const sexOpt = labSex || undefined;
 
   const getStoredLabResults = (): Record<string, AnalyzedResult[]> => {
     try { return JSON.parse(localStorage.getItem("dawaa_lab_results") || "{}"); } catch { return {}; }
@@ -238,7 +264,7 @@ const LabTestsPage = () => {
   const allStoredResults: Record<string, AnalyzedResult[]> = getStoredLabResults();
 
   const totalAbnormal = Object.values(allStoredResults).reduce(
-    (sum, arr) => sum + (Array.isArray(arr) ? arr.filter((r) => r.status !== "normal").length : 0),
+    (sum, arr) => sum + (Array.isArray(arr) ? arr.filter((r) => r.status === "low" || r.status === "high").length : 0),
     0
   );
 
@@ -269,6 +295,10 @@ const LabTestsPage = () => {
     setManualEntries((prev) => prev.map((e) => (e.id === id ? { ...e, value } : e)));
   };
 
+  const updateEntryUnit = (id: string, unit: string) => {
+    setManualEntries((prev) => prev.map((e) => (e.id === id ? { ...e, unit } : e)));
+  };
+
   const removeEntry = (id: string) => {
     setManualEntries((prev) => prev.filter((e) => e.id !== id));
   };
@@ -277,16 +307,17 @@ const LabTestsPage = () => {
     return manualEntries
       .filter((e) => e.value.trim() !== "")
       .map((e) => {
-        const numValue = parseFloat(e.value);
+        const numValue = parseFloat(e.value.replace(",", "."));
         if (isNaN(numValue)) return null;
-        const analyzed = analyzeValue(e.testName, numValue);
+        const analyzed = e.isCustom ? null : analyzeValue(e.testName, numValue, { unit: e.unit, sex: sexOpt });
         if (analyzed) return analyzed;
+        // No reference range: shown as "no reference range", never as normal.
         return {
           testName: e.testName,
           value: numValue,
-          unit: "",
+          unit: e.unit ?? "",
           normalRange: { min: 0, max: 0 },
-          status: "normal" as const,
+          status: "unknown" as const,
           category: t.other,
         };
       })
@@ -480,7 +511,8 @@ const LabTestsPage = () => {
         id: crypto.randomUUID(),
         testName: r.testName,
         value: String(r.value),
-        isCustom: false,
+        isCustom: r.status === "unknown" || !matchLabTest(r.testName),
+        unit: r.unit || undefined,
       })));
     } else {
       setManualEntries([]);
@@ -510,142 +542,111 @@ const LabTestsPage = () => {
     setShowResults(showResults === testId ? null : testId);
   };
 
+  // Built as HTML and drawn with html2canvas, so Arabic names and notes
+  // print correctly (jsPDF's built-in fonts have no Arabic letters).
   const handlePrint = async (test: LabTest) => {
-    const results = savedResults[test.id] || getStoredLabResults()[test.id];
-    const dateStr = format(new Date(test.date), "yyyy/MM/dd - hh:mm a");
+    const results: AnalyzedResult[] | undefined = savedResults[test.id] || getStoredLabResults()[test.id];
+    const dateStr = formatDate(test.date, "d MMMM yyyy - h:mm a", isRTL);
     const imageFiles = parseFiles(test.fileUrl).filter(isImageFile);
+    const align = isRTL ? "right" : "left";
+    const statusText = (st: AnalyzedResult["status"]) =>
+      st === "high" ? (isRTL ? "مرتفع" : "High")
+        : st === "low" ? (isRTL ? "منخفض" : "Low")
+        : st === "unknown" ? (isRTL ? "بلا معدل مرجعي" : "No reference")
+        : (isRTL ? "طبيعي" : "Normal");
+    const statusColor = (st: AnalyzedResult["status"]) =>
+      st === "high" ? "#dc2626" : st === "low" ? "#2563eb" : st === "unknown" ? "#6b7280" : "#16a34a";
+    const th = (label: string) =>
+      `<th style="border:1px solid #d1d5db;background:#f3f4f6;padding:8px;text-align:${align};">${label}</th>`;
+    const td = (val: string, color = "#111827") =>
+      `<td style="border:1px solid #d1d5db;padding:8px;color:${color};">${val}</td>`;
 
-    const { default: jsPDF } = await import("jspdf");
-    const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    let y = 15;
-
-    // Title and date
-    pdf.setFontSize(16);
-    pdf.text(test.name, pageWidth / 2, y, { align: "center" });
-    y += 8;
-    pdf.setFontSize(10);
-    pdf.setTextColor(100);
-    pdf.text(dateStr, pageWidth / 2, y, { align: "center" });
-    pdf.setTextColor(0);
-    y += 8;
-
-    // Show each attached image prominently, one after another
-    for (let idx = 0; idx < imageFiles.length; idx++) {
-      const fileUrl = imageFiles[idx];
-      try {
-        const img = document.createElement("img");
-        img.crossOrigin = "anonymous";
-        await new Promise<void>((resolve, reject) => {
-          img.onload = () => resolve();
-          img.onerror = () => reject();
-          img.src = fileUrl;
-        });
-
-        const imgRatio = img.naturalWidth / img.naturalHeight;
-        const maxW = pageWidth - 20; // 10mm margins
-        let maxH = pageHeight - y - 15; // leave bottom margin
-        // Start each extra image on a fresh page if little room remains
-        if (idx > 0 && maxH < 60) {
-          pdf.addPage();
-          y = 15;
-          maxH = pageHeight - y - 15;
-        }
-        let w = maxW;
-        let h = w / imgRatio;
-        if (h > maxH) {
-          h = maxH;
-          w = h * imgRatio;
-        }
-        const x = (pageWidth - w) / 2;
-        pdf.addImage(fileUrl, "JPEG", x, y, w, h);
-        y += h + 5;
-      } catch {
-        // Image failed to load, continue without it
-      }
-    }
-
-    // Notes
-    if (test.notes) {
-      if (y > pageHeight - 30) { pdf.addPage(); y = 15; }
-      pdf.setFontSize(10);
-      const noteLines = pdf.splitTextToSize(test.notes, pageWidth - 40);
-      pdf.text(noteLines, 20, y);
-      y += noteLines.length * 5 + 5;
-    }
-
-    // Results table (on new page if image took most of the space)
-    if (results && results.length > 0) {
-      if (y > pageHeight - 40) { pdf.addPage(); y = 15; }
-      pdf.setFontSize(10);
-      const colWidths = [55, 35, 40, 40];
-      const headers = ["Test", "Result", "Normal Range", "Status"];
-      const startX = 20;
-
-      pdf.setFillColor(243, 244, 246);
-      pdf.rect(startX, y - 4, colWidths.reduce((a, b) => a + b, 0), 8, "F");
-      pdf.setFont(undefined!, "bold");
-      let x = startX;
-      headers.forEach((h, i) => {
-        pdf.text(h, x + 2, y);
-        x += colWidths[i];
-      });
-      pdf.setFont(undefined!, "normal");
-      y += 8;
-
-      results.forEach((r: AnalyzedResult) => {
-        if (y > 270) { pdf.addPage(); y = 20; }
-        x = startX;
-        pdf.text(r.testName, x + 2, y);
-        x += colWidths[0];
-        pdf.text(`${r.value} ${r.unit}`, x + 2, y);
-        x += colWidths[1];
-        pdf.text(`${r.normalRange.min}-${r.normalRange.max}`, x + 2, y);
-        x += colWidths[2];
-        const statusText = r.status === "normal" ? "Normal" : r.status === "high" ? "High" : "Low";
-        if (r.status === "high") pdf.setTextColor(220, 38, 38);
-        else if (r.status === "low") pdf.setTextColor(37, 99, 235);
-        else pdf.setTextColor(22, 163, 74);
-        pdf.text(statusText, x + 2, y);
-        pdf.setTextColor(0);
-        y += 7;
-      });
-    }
+    const tempDiv = document.createElement("div");
+    tempDiv.dir = isRTL ? "rtl" : "ltr";
+    Object.assign(tempDiv.style, {
+      position: "fixed", left: "-99999px", top: "0", width: "794px", background: "#ffffff",
+      color: "#111827", padding: "32px", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif",
+    });
+    tempDiv.innerHTML = `
+      <h1 style="margin:0 0 6px;font-size:24px;text-align:center;">${escapeHtml(test.name)}</h1>
+      <p style="margin:0 0 20px;color:#6b7280;text-align:center;font-size:13px;">${escapeHtml(dateStr)}</p>
+      ${imageFiles.map((src) => `<img src="${src}" style="display:block;max-width:100%;max-height:900px;margin:0 auto 16px;" />`).join("")}
+      ${test.notes ? `<p style="white-space:pre-wrap;font-size:14px;margin:0 0 16px;">${escapeHtml(test.notes)}</p>` : ""}
+      ${results && results.length > 0 ? `
+        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+          <thead><tr>
+            ${th(isRTL ? "التحليل" : "Test")}${th(isRTL ? "النتيجة" : "Result")}
+            ${th(isRTL ? "المعدل الطبيعي" : "Normal range")}${th(isRTL ? "الحالة" : "Status")}
+          </tr></thead>
+          <tbody>${results.map((r) => `<tr>
+            ${td(escapeHtml(r.testName))}
+            ${td(`<span dir="ltr">${r.value} ${escapeHtml(r.unit)}</span>`)}
+            ${td(r.status === "unknown" ? "—" : `<span dir="ltr">${formatRange(r.normalRange)} ${escapeHtml(r.unit)}</span>`)}
+            ${td(statusText(r.status), statusColor(r.status))}
+          </tr>`).join("")}</tbody>
+        </table>` : ""}
+    `;
+    document.body.appendChild(tempDiv);
 
     try {
-      const base64 = pdf.output("datauristring").split(",")[1];
+      await Promise.all(Array.from(tempDiv.querySelectorAll("img")).map((img) =>
+        img.complete ? Promise.resolve() : new Promise<void>((res) => { img.onload = () => res(); img.onerror = () => res(); })));
+      const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([
+        import("html2canvas"),
+        import("jspdf"),
+      ]);
+      const canvas = await html2canvas(tempDiv, { scale: 2, useCORS: true, logging: false, backgroundColor: "#ffffff" });
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+      const pageWidth = 210;
+      const pageHeight = 297;
+      const imgHeight = (canvas.height * pageWidth) / canvas.width;
+      const imgData = canvas.toDataURL("image/jpeg", 0.92);
+      let heightLeft = imgHeight;
+      let position = 0;
+      pdf.addImage(imgData, "JPEG", 0, position, pageWidth, imgHeight);
+      heightLeft -= pageHeight;
+      while (heightLeft > 0) {
+        position = heightLeft - imgHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, "JPEG", 0, position, pageWidth, imgHeight);
+        heightLeft -= pageHeight;
+      }
+
       const fileName = `lab-report-${format(new Date(), "yyyyMMdd-HHmmss")}.pdf`;
-      const file = await Filesystem.writeFile({
-        path: fileName,
-        data: base64,
-        directory: Directory.Cache,
-      });
-      const { Share } = await import("@capacitor/share");
-      await Share.share({
-        title: test.name,
-        url: file.uri,
-      });
-    } catch {
-      pdf.save(`lab-report-${test.name}.pdf`);
+      try {
+        const base64 = pdf.output("datauristring").split(",")[1];
+        const file = await Filesystem.writeFile({ path: fileName, data: base64, directory: Directory.Cache });
+        const { Share } = await import("@capacitor/share");
+        await Share.share({ title: test.name, url: file.uri });
+      } catch {
+        pdf.save(fileName);
+      }
+    } catch (error) {
+      console.error("Failed to export lab report", error);
+      toast.error(isRTL ? "تعذر إنشاء ملف التقرير الآن. حاول مرة أخرى." : "Unable to generate the report right now. Please try again.");
+    } finally {
+      if (tempDiv.parentNode) document.body.removeChild(tempDiv);
     }
   };
 
   const getStatusIcon = (status: string) => {
     if (status === "high") return <ArrowUp className="w-4 h-4 text-destructive" />;
     if (status === "low") return <ArrowDown className="w-4 h-4 text-orange-500" />;
+    if (status === "unknown") return <span className="w-4 h-4 text-muted-foreground text-xs font-bold">?</span>;
     return <CheckCircle2 className="w-4 h-4 text-green-500" />;
   };
 
   const getStatusBg = (status: string) => {
     if (status === "high") return "bg-destructive/10 border-destructive/20";
     if (status === "low") return "bg-orange-500/10 border-orange-500/20";
+    if (status === "unknown") return "bg-muted border-border";
     return "bg-green-500/10 border-green-500/20";
   };
 
   const ResultsView = ({ results }: { results: AnalyzedResult[] }) => {
-    const abnormal = results.filter((r) => r.status !== "normal");
+    const abnormal = results.filter((r) => r.status === "low" || r.status === "high");
     const normal = results.filter((r) => r.status === "normal");
+    const unknown = results.filter((r) => r.status === "unknown");
 
     return (
       <div className="space-y-3 mt-3">
@@ -678,7 +679,7 @@ const LabTestsPage = () => {
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
-                  {t.normalRangeLabel}: {r.normalRange.min} - {r.normalRange.max} {r.unit}
+                  {t.normalRangeLabel}: {formatRange(r.normalRange)} {r.unit}
                   {r.status === "high" ? ` • ${t.aboveNormal}` : ` • ${t.belowNormal}`}
                 </p>
               </div>
@@ -701,6 +702,21 @@ const LabTestsPage = () => {
                   <span className="font-mono text-xs text-muted-foreground">
                     {r.value} {r.unit}
                   </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {unknown.length > 0 && (
+          <div className="space-y-2">
+            <h4 className="text-sm font-bold text-muted-foreground">
+              {isRTL ? "بلا معدل مرجعي في التطبيق، راجع ورقة المختبر" : "No reference range in the app, check the lab report"}
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {unknown.map((r, i) => (
+                <div key={i} className="rounded-xl border border-border bg-muted/50 p-2 flex items-center justify-between">
+                  <span className="text-sm text-foreground">{r.testName}</span>
+                  <span className="font-mono text-xs text-muted-foreground">{r.value} {r.unit}</span>
                 </div>
               ))}
             </div>
@@ -855,7 +871,7 @@ const LabTestsPage = () => {
                         <h3 className="font-bold text-foreground">{test.name}</h3>
                       </div>
                       <p className="text-sm text-muted-foreground mt-1">
-                        📅 {format(new Date(test.date), "yyyy/MM/dd - hh:mm a")}
+                        📅 {formatDate(test.date, "d MMM yyyy - h:mm a", isRTL)}
                       </p>
                       {test.notes && <p className="text-sm text-muted-foreground mt-1">📝 {test.notes}</p>}
                     </div>
@@ -1063,10 +1079,26 @@ const LabTestsPage = () => {
             <div className="space-y-3">
               <label className="text-base font-bold text-foreground block">📝 {t.manualEntry}</label>
 
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs text-muted-foreground">
+                  {isRTL ? "المعدلات الطبيعية حسب:" : "Normal ranges for:"}
+                </span>
+                <div className="flex rounded-lg border border-border overflow-hidden text-xs font-semibold" role="group">
+                  {([["", isRTL ? "عام" : "General"], ["male", isRTL ? "رجل" : "Man"], ["female", isRTL ? "امرأة" : "Woman"]] as const).map(([v, label]) => (
+                    <button key={v || "any"} type="button" aria-pressed={labSex === v} onClick={() => setLabSex(v)}
+                      className={`px-2.5 py-1 ${labSex === v ? "bg-primary text-primary-foreground" : "bg-card text-foreground"}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {manualEntries.map((entry) => {
-                const ref = labReferences.find((r) => r.name === entry.testName);
-                const numVal = parseFloat(entry.value);
-                const isOutOfRange = ref && !isNaN(numVal) && (numVal < ref.normalRange.min || numVal > ref.normalRange.max);
+                const ref = entry.isCustom ? undefined : labReferences.find((r) => r.name === entry.testName);
+                const numVal = parseFloat(entry.value.replace(",", "."));
+                const entryUnit = ref ? (entry.unit && unitsFor(ref).includes(entry.unit) ? entry.unit : ref.unit) : entry.unit ?? "";
+                const range = ref ? rangeFor(ref, sexOpt, entryUnit) : null;
+                const isOutOfRange = !!range && !isNaN(numVal) && (numVal < range.min || numVal > range.max);
 
                 return (
                   <div
@@ -1074,11 +1106,11 @@ const LabTestsPage = () => {
                     className={`rounded-xl border p-3 ${isOutOfRange ? "border-destructive/30 bg-destructive/5" : "border-border bg-card/50"}`}
                   >
                     <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-sm text-foreground">{entry.testName}</span>
-                        {ref && (
+                        {range && (
                           <span className="text-xs text-muted-foreground">
-                            ({ref.unit} • {ref.normalRange.min}-{ref.normalRange.max})
+                            ({formatRange(range)} {entryUnit})
                           </span>
                         )}
                         {entry.isCustom && (
@@ -1089,17 +1121,39 @@ const LabTestsPage = () => {
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
-                    <input
-                      type="number"
-                      step="any"
-                      value={entry.value}
-                      onChange={(e) => updateEntryValue(entry.id, e.target.value)}
-                      placeholder={t.enterValue}
-                      className={`w-full px-3 py-2 rounded-lg border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring text-sm ${isOutOfRange ? "border-destructive/40" : "border-border"}`}
-                    />
-                    {isOutOfRange && ref && (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={entry.value}
+                        onChange={(e) => updateEntryValue(entry.id, e.target.value)}
+                        placeholder={t.enterValue}
+                        className={`flex-1 min-w-0 px-3 py-2 rounded-lg border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring text-sm ${isOutOfRange ? "border-destructive/40" : "border-border"}`}
+                      />
+                      {ref && unitsFor(ref).length > 1 && (
+                        <select
+                          value={entryUnit}
+                          onChange={(e) => updateEntryUnit(entry.id, e.target.value)}
+                          aria-label={isRTL ? "الوحدة" : "Unit"}
+                          className="px-2 py-2 rounded-lg border border-border bg-card text-foreground text-sm"
+                        >
+                          {unitsFor(ref).map((u) => <option key={u} value={u}>{u}</option>)}
+                        </select>
+                      )}
+                    </div>
+                    {ref && unitsFor(ref).length > 1 && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {isRTL ? "اختر نفس الوحدة المكتوبة في ورقة المختبر" : "Pick the unit printed on your lab report"}
+                      </p>
+                    )}
+                    {!ref && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {isRTL ? "لا يوجد معدل مرجعي لهذا التحليل في التطبيق، فلن يُصنَّف طبيعياً أو غير طبيعي" : "The app has no reference range for this test, so it won't be marked normal or abnormal"}
+                      </p>
+                    )}
+                    {isOutOfRange && range && (
                       <p className="text-xs text-destructive mt-1">
-                        {numVal > ref.normalRange.max ? `⬆ ${t.aboveNormal}` : `⬇ ${t.belowNormal}`}
+                        {numVal > range.max ? `⬆ ${t.aboveNormal}` : `⬇ ${t.belowNormal}`}
                       </p>
                     )}
                   </div>
@@ -1141,7 +1195,7 @@ const LabTestsPage = () => {
                             >
                               <span className="font-medium">{ref.name}</span>
                               <span className="text-xs text-muted-foreground">
-                                {ref.normalRange.min}-{ref.normalRange.max} {ref.unit}
+                                {formatRange(rangeFor(ref, sexOpt))} {ref.unit}
                               </span>
                             </button>
                           ))}

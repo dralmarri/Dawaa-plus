@@ -140,3 +140,83 @@ export function deriveIntervalHours(times: string[]): number {
   const h = diff / 60;
   return (INTERVAL_HOURS as readonly number[]).includes(h) ? h : 8;
 }
+
+// ── Repeating cycles (every N days / weeks / months) ────────────────
+export type Cycle = { days: number } | { months: number };
+
+/** Frequencies with a cycle longer than a day, and the "Every N days" one. */
+export const CYCLE_FREQUENCIES = ["Every week", "Every 2 weeks", "Every month", "Every 3 months", "Every 6 months", "Every N days"];
+export const EVERY_N_DAYS = "Every N days";
+
+/** "Every 10 days" ↔ 10. */
+export const everyNDays = (n: number) => `Every ${n} days`;
+export const parseEveryNDays = (frequency: string): number | null => {
+  const m = /^Every (\d+) days$/.exec(frequency);
+  return m ? Number(m[1]) : null;
+};
+
+export function cycleOf(frequency: string): Cycle | null {
+  switch (frequency) {
+    case "Every week": case "weekly": return { days: 7 };
+    case "Every 2 weeks": case "every_two_weeks": return { days: 14 };
+    case "Every month": case "monthly": return { months: 1 };
+    case "Every 3 months": return { months: 3 };
+    case "Every 6 months": return { months: 6 };
+  }
+  const n = parseEveryNDays(frequency);
+  return n && n > 0 ? { days: n } : null;
+}
+
+/** Average length of one cycle in days. */
+export const cycleDays = (c: Cycle) => ("days" in c ? c.days : c.months * 30.44);
+
+/** True when `target` is a dose day of a cycle that began on `start`. */
+export function isCycleDay(c: Cycle, start: Date, target: Date): boolean {
+  const s = new Date(start); s.setHours(0, 0, 0, 0);
+  const t = new Date(target); t.setHours(0, 0, 0, 0);
+  if (t < s) return false;
+  if ("days" in c) {
+    const diff = Math.round((t.getTime() - s.getTime()) / 86400000);
+    return diff % c.days === 0;
+  }
+  const months = (t.getFullYear() - s.getFullYear()) * 12 + (t.getMonth() - s.getMonth());
+  if (months % c.months !== 0) return false;
+  // A start on the 31st falls on the last day of shorter months.
+  const lastDay = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+  return t.getDate() === Math.min(s.getDate(), lastDay);
+}
+
+/** Next dose day on or after `from`. */
+export function nextCycleDay(c: Cycle, start: Date, from: Date): Date {
+  const f = new Date(from); f.setHours(0, 0, 0, 0);
+  const s = new Date(start); s.setHours(0, 0, 0, 0);
+  if (f <= s) return s;
+  if ("days" in c) {
+    const diff = Math.round((f.getTime() - s.getTime()) / 86400000);
+    const steps = Math.ceil(diff / c.days);
+    return new Date(s.getFullYear(), s.getMonth(), s.getDate() + steps * c.days);
+  }
+  for (let k = 0; k < 2000; k += c.months) {
+    const y = s.getFullYear();
+    const m = s.getMonth() + k;
+    const lastDay = new Date(y, m + 1, 0).getDate();
+    const d = new Date(y, m, Math.min(s.getDate(), lastDay));
+    if (d >= f) return d;
+  }
+  return f;
+}
+
+/** Arabic or English label for a cycle frequency, or null. */
+export function cycleLabel(frequency: string, isArabic: boolean): string | null {
+  const n = parseEveryNDays(frequency);
+  if (n) {
+    if (!isArabic) return `Every ${n} days`;
+    if (n === 2) return "كل يومين";
+    return n <= 10 ? `كل ${n} أيام` : `كل ${n} يوماً`;
+  }
+  switch (frequency) {
+    case "Every 3 months": return isArabic ? "كل 3 أشهر" : "Every 3 months";
+    case "Every 6 months": return isArabic ? "كل 6 أشهر" : "Every 6 months";
+  }
+  return null;
+}
