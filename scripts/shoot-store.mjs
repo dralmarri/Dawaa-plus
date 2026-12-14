@@ -77,7 +77,7 @@ for (let d = 0; d < 7; d++) {
     if (d === 0) status = h <= hour - 1 ? 'taken' : h <= hour ? 'missed' : 'pending';
     else if ((d + h) % 9 === 0) status = 'missed';
     doses.push({ id: `d-${m.id}-${date}-${t}`, medicationId: m.id, medicationName: m.name, date,
-      scheduledTime: t, status, takenAt: status === 'taken' ? `${date}T${t}:00` : undefined });
+      scheduledTime: t, status, takenAt: status === "taken" ? t : undefined });
   }
 }
 
