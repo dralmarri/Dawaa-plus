@@ -1,0 +1,37 @@
+name: Store screenshots
+
+# Makes 1080×1920 store screenshots (Arabic and English) from the current
+# build with sample data, using scripts/shoot-store.mjs. Manual only; the
+# images are kept as a workflow artifact.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shoot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Take screenshots
+        run: |
+          npx vite preview --port 4173 --strictPort &
+          for i in $(seq 1 30); do curl -sf http://localhost:4173 >/dev/null && break; sleep 2; done
+          SHOT_LANG=ar OUT_DIR=store-screenshots/ar node scripts/shoot-store.mjs
+          SHOT_LANG=en OUT_DIR=store-screenshots/en node scripts/shoot-store.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-screenshots
+          path: store-screenshots
+          retention-days: 30
