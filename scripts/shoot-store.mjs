@@ -62,9 +62,9 @@ const labResults = {
 };
 
 const appts = [
-  { id: 'a1', doctorName: ar ? 'د. أحمد الكندري' : 'Dr. Ahmad Al-Kandari', specialty: 'Cardiologist', date: day(3),
+  { id: 'a1', doctorName: ar ? 'أحمد الكندري' : 'Ahmad Al-Kandari', specialty: 'Cardiologist', date: day(3),
     time: '10:00', location: ar ? 'مستشفى الأمير' : 'City Hospital', reminderBefore: '30 minutes', notes: '', completed: false },
-  { id: 'a2', doctorName: ar ? 'د. منى العلي' : 'Dr. Mona Al-Ali', specialty: 'General Practitioner', date: day(10),
+  { id: 'a2', doctorName: ar ? 'منى العلي' : 'Mona Al-Ali', specialty: 'General Practitioner', date: day(10),
     time: '13:30', location: ar ? 'عيادة النخبة' : 'Elite Clinic', reminderBefore: '60 minutes', notes: '', completed: false },
 ];
 
@@ -112,7 +112,7 @@ const screens = [
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
 const ctx = await browser.newContext({
-  viewport: { width: 360, height: 640 }, deviceScaleFactor: 3,
+  viewport: { width: 432, height: 768 }, deviceScaleFactor: 2.5,
   locale: ar ? 'ar-KW' : 'en-US', isMobile: true, hasTouch: true,
 });
 await ctx.addInitScript((data) => {
