@@ -2,13 +2,13 @@ name: Store screenshots
 
 # Makes 1080×1920 store screenshots (Arabic and English) from the current
 # build with sample data, using scripts/shoot-store.mjs. Manual only; the
-# images are kept as a workflow artifact.
+# images are kept as a workflow artifact and on the store-screenshots branch.
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   shoot:
@@ -35,3 +35,12 @@ jobs:
           name: store-screenshots
           path: store-screenshots
           retention-days: 30
+      - name: Save on the store-screenshots branch
+        run: |
+          cd store-screenshots
+          git init -q -b store-screenshots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Store screenshots from ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" store-screenshots
