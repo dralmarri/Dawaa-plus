@@ -94,6 +94,7 @@ const seed = {
   'CapacitorStorage.dawaa_settings': JSON.stringify(settings),
   dawaa_lab_results: JSON.stringify(labResults),
   dawaa_guest_mode: 'true',
+  dawaa_lang_selected: '1',
   language: LANG,
 };
 
