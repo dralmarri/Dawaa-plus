@@ -158,7 +158,10 @@ export function generateTodayDoses(): DoseRecord[] {
 /**
  * Mark a dose as taken
  */
-export async function markDoseTaken(recordId: string): Promise<{ lowStockMed?: { name: string; stock: number; percent: number } }> {
+export async function markDoseTaken(
+  recordId: string,
+  opts: { reschedule?: boolean } = {},
+): Promise<{ lowStockMed?: { name: string; stock: number; percent: number } }> {
   const records = store.getDoseRecords();
   const record = records.find(r => r.id === recordId);
   let lowStockMed: { name: string; stock: number; percent: number } | undefined;
@@ -168,8 +171,11 @@ export async function markDoseTaken(recordId: string): Promise<{ lowStockMed?: {
     record.takenAt = format(new Date(), 'HH:mm');
     await store.saveDoseRecord(record);
 
-    // Cancel today's pending reminder so notification doesn't fire after user took the dose
-    cancelDoseNotification(record.medicationId, record.scheduledTime).catch(() => {});
+    // Cancel today's pending reminder so notification doesn't fire after user took the dose.
+    // Callers that log several doses at once re-plan once themselves.
+    if (opts.reschedule !== false) {
+      cancelDoseNotification(record.medicationId, record.scheduledTime).catch(() => {});
+    }
 
     // Decrease stock only on a fresh "taken" transition
     if (wasNotTaken) {
@@ -259,12 +265,15 @@ async function findOrCreateSlotRecord(medicationId: string, scheduledTime: strin
   return record;
 }
 
-/** Mark a slot as taken from a notification button. Returns the medication name, or null. */
+/**
+ * Mark a slot as taken from a notification button. Returns the medication name, or null.
+ * Does not re-plan reminders: the caller re-plans once after the whole group.
+ */
 export async function markSlotTaken(medicationId: string, scheduledTime: string, date: string) {
   const record = await findOrCreateSlotRecord(medicationId, scheduledTime, date);
   if (!record) return null;
   if (record.status === 'taken') return { name: record.medicationName, lowStockMed: undefined };
-  const { lowStockMed } = await markDoseTaken(record.id);
+  const { lowStockMed } = await markDoseTaken(record.id, { reschedule: false });
   return { name: record.medicationName, lowStockMed };
 }
 
