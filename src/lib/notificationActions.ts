@@ -4,6 +4,7 @@ import { store, initStore } from './store';
 import { markSlotTaken, markSlotSkipped } from './dose-tracker';
 import {
   rememberSkippedDose,
+  removeDeliveredHandledDoseNotifications,
   rescheduleAllNotifications,
   snoozeNotification,
   SNOOZE_MINUTES,
@@ -74,7 +75,10 @@ export async function applyDoseChoice(n: LocalNotificationSchema, choice: DoseCh
     }
   }
   window.dispatchEvent(new Event('doses-updated'));
-  rescheduleAllNotifications().catch(() => {});
+  // Re-plan once for the whole group (not once per medication), then clear
+  // reminders already on screen for doses that are now logged.
+  try { await rescheduleAllNotifications(); } catch { /* ignore */ }
+  await removeDeliveredHandledDoseNotifications(typeof n?.id === 'number' ? [n.id] : []);
   if (names.length > 0) {
     const list = names.join(isArabic ? '، ' : ', ');
     if (choice === 'taken') {

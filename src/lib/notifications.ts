@@ -356,7 +356,43 @@ function base(
   };
 }
 
-export async function scheduleMedicationNotifications() {
+// Re-planning is not safe to run twice at once: each run reads pending
+// notifications, cancels them and schedules a fresh set from the store. When
+// several doses are logged together (the group "Taken" button), overlapping
+// runs could finish out of order, so a run that saw only the first dose as
+// taken re-armed the follow-up for the others. Runs are therefore queued: a
+// request made while one is in progress triggers exactly one more run after it.
+let scheduleRun: Promise<number | undefined> | null = null;
+let scheduleAgain = false;
+
+export function scheduleMedicationNotifications(): Promise<number | undefined> {
+  if (scheduleRun) {
+    scheduleAgain = true;
+    return scheduleRun;
+  }
+  scheduleRun = (async () => {
+    try {
+      let result: number | undefined;
+      let error: unknown = null;
+      do {
+        scheduleAgain = false;
+        try {
+          result = await planAllNotifications();
+          error = null;
+        } catch (e) {
+          error = e;
+        }
+      } while (scheduleAgain);
+      if (error) throw error;
+      return result;
+    } finally {
+      scheduleRun = null;
+    }
+  })();
+  return scheduleRun;
+}
+
+async function planAllNotifications(): Promise<number | undefined> {
   // Cancel ALL previously scheduled notifications (including stale ones from previous app versions)
   try {
     const pending = await LocalNotifications.getPending();
@@ -782,6 +818,37 @@ export async function snoozeNotification(n: LocalNotificationSchema, minutes: nu
       extra: isMed && extra && !extra.date ? { ...extra, date: ymd(new Date()) } : extra,
     }],
   });
+}
+
+/**
+ * Clear dose reminders already showing in the notification centre once every
+ * dose they ask about is logged (taken or skipped), so the user is not left
+ * with an earlier reminder, a snoozed copy or a follow-up for doses they have
+ * just confirmed with the group button.
+ */
+export async function removeDeliveredHandledDoseNotifications(alsoIds: number[] = []) {
+  try {
+    const handled = new Set<string>();
+    (store.getDoseRecords() || []).forEach((r) => {
+      if (r.status === 'taken') handled.add(`${r.date}|${r.medicationId}|${r.scheduledTime}`);
+    });
+    getSkippedDoses().forEach(k => handled.add(k));
+    const today = ymd(new Date());
+
+    const { notifications } = await LocalNotifications.getDeliveredNotifications();
+    const toRemove = (notifications || []).filter((n) => {
+      if (alsoIds.includes(n.id)) return true;
+      const extra = (n.extra || {}) as NotificationExtra;
+      if (extra.kind !== 'dose' || !extra.doses?.length) return false;
+      const date = extra.date || today;
+      return extra.doses.every(d => handled.has(`${date}|${d.m}|${d.t}`));
+    });
+    if (toRemove.length > 0) {
+      await LocalNotifications.removeDeliveredNotifications({ notifications: toRemove });
+    }
+  } catch {
+    // web / not supported
+  }
 }
 
 let actionHandler: ((a: ActionPerformed) => void) | null = null;

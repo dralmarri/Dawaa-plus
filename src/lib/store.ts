@@ -31,6 +31,10 @@ const defaultSettings: AppSettings = {
 
 // ── Sync cache (in-memory) ─────────────────────────────────────────
 const cache: Record<string, unknown> = {};
+// Bumped on every local write, so a slower read started earlier can tell that
+// it would overwrite newer data (e.g. a dose logged from a notification button
+// while the app was still loading on a cold launch).
+const writeVersion: Record<string, number> = {};
 
 async function loadAll() {
   // Read every key in parallel. On native each Preferences.get is a bridge
@@ -38,7 +42,10 @@ async function loadAll() {
   // 7 back-to-back calls before the app could render.
   await Promise.all(
     Object.values(KEYS).map(async (key) => {
+      const versionAtStart = writeVersion[key] ?? 0;
       const { value } = await Preferences.get({ key });
+      // Written locally while we were reading: the cache is already newer.
+      if ((writeVersion[key] ?? 0) !== versionAtStart) return;
       if (value) {
         try { cache[key] = JSON.parse(value); } catch { cache[key] = null; }
       }
@@ -51,6 +58,7 @@ function getCache<T>(key: string, fallback: T): T {
 }
 
 async function setCache<T>(key: string, value: T) {
+  writeVersion[key] = (writeVersion[key] ?? 0) + 1;
   cache[key] = value;
   await Preferences.set({ key, value: JSON.stringify(value) });
 }
@@ -187,6 +195,7 @@ export const store = {
     getCache(KEYS.doseRecords, []),
 
   saveDoseRecord: async (d: DoseRecord) => {
+    activeSyncDoseWrites.forEach(set => set.add(d.id));
     const all = store.getDoseRecords();
     const idx = all.findIndex(x => x.id === d.id);
     if (idx >= 0) all[idx] = d; else all.push(d);
@@ -237,7 +246,24 @@ export const store = {
 };
 
 // ── Load cloud data into local cache ──────────────────────────────
+// Dose records saved locally while a cloud sync is in flight, by sync.
+const activeSyncDoseWrites = new Set<Set<string>>();
+
+/**
+ * Merge freshly fetched cloud dose records with the local list. Records saved
+ * locally after the fetch started (ids in `writtenDuringSync`) are newer than
+ * the cloud copy, so they win; everything else comes from the cloud.
+ */
+export function mergeDoseRecords(cloud: DoseRecord[], local: DoseRecord[], writtenDuringSync: Set<string>): DoseRecord[] {
+  if (writtenDuringSync.size === 0) return cloud;
+  const fresh = local.filter(r => writtenDuringSync.has(r.id));
+  const freshIds = new Set(fresh.map(r => r.id));
+  return [...cloud.filter(r => !freshIds.has(r.id)), ...fresh];
+}
+
 export async function syncFromCloud(uid: string) {
+  const doseWrites = new Set<string>();
+  activeSyncDoseWrites.add(doseWrites);
   try {
     const [medications, readings, appointments, labTests, doseRecords, settings] = await Promise.all([
       cloudStore.getMedications(uid),
@@ -252,7 +278,12 @@ export async function syncFromCloud(uid: string) {
     if (readings.length) await setCache(KEYS.readings, readings.sort((a, b) => b.date.localeCompare(a.date)));
     if (appointments.length) await setCache(KEYS.appointments, appointments);
     if (labTests.length) await setCache(KEYS.labTests, labTests.sort((a, b) => b.date.localeCompare(a.date)));
-    if (doseRecords.length) await setCache(KEYS.doseRecords, doseRecords);
+    if (doseRecords.length) {
+      // Keep doses logged while the fetch was running (e.g. "Taken" pressed on
+      // a notification that launched the app), instead of reverting them.
+      await setCache(KEYS.doseRecords, mergeDoseRecords(doseRecords, store.getDoseRecords(), doseWrites));
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('doses-updated'));
+    }
     if (settings) {
       // Preserve the language the user had selected before sign-in/up
       // so the UI doesn't unexpectedly switch after login.
@@ -265,6 +296,8 @@ export async function syncFromCloud(uid: string) {
     }
   } catch (err) {
     console.error("Cloud sync error:", err);
+  } finally {
+    activeSyncDoseWrites.delete(doseWrites);
   }
 }
 
