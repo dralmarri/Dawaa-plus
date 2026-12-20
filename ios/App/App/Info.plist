@@ -83,6 +83,10 @@
 	<string>يحتاج التطبيق لحفظ التقارير الطبية وصور الأدوية في مكتبة الصور</string>
 	<key>NSUserNotificationsUsageDescription</key>
 	<string>يحتاج التطبيق لإرسال تنبيهات لتذكيرك بمواعيد الأدوية وقياسات الضغط والمواعيد الطبية</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>يقرأ دواء+ تخطيطات القلب التي سجّلتها ساعة Apple في تطبيق صحتي لعرضها في تقريرك الصحي ومشاركتها مع طبيبك. Dawaa+ reads the ECG recordings your Apple Watch saved in Health to show them in your health report for your doctor.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>لا يكتب دواء+ أي بيانات في تطبيق صحتي؛ القراءة فقط. Dawaa+ never writes any data to Health; it only reads your ECG recordings.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

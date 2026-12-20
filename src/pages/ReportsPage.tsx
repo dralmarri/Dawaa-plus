@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FilePlus2, FileDown, Pencil, Check, UserPlus, Loader2 } from "lucide-react";
+import { FilePlus2, FileDown, Pencil, Check, UserPlus, Loader2, HeartPulse, RefreshCw } from "lucide-react";
 import { Capacitor } from "@capacitor/core";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { format, subDays, isAfter, parseISO } from "date-fns";
@@ -15,6 +15,16 @@ import { toast } from "sonner";
 import { formatTime12, formatTimes } from "@/lib/time";
 import { formatQty, cycleLabel, AS_NEEDED } from "@/lib/medDisplay";
 import { getSugarUnit, formatSugar } from "@/lib/health";
+import {
+  type EcgReading,
+  ecgSupportedPlatform,
+  loadEcgReadings,
+  ecgLabel,
+  ecgTone,
+  symptomsLabel,
+  ecgLocalDateTime,
+  ecgStripSVG,
+} from "@/lib/ecg";
 
 const ReportsPage = () => {
   const { isRTL } = useLanguage();
@@ -28,6 +38,30 @@ const ReportsPage = () => {
   const [settings, setSettings] = useState(store.getSettings());
   const [profileOpen, setProfileOpen] = useState(false);
   const bsReadings = store.getBloodSugarReadings?.() || [];
+
+  // Apple Watch ECGs, read live from the Health app (iPhone only, never stored).
+  const ecgPlatform = ecgSupportedPlatform();
+  const [ecgReadings, setEcgReadings] = useState<EcgReading[] | null>(null);
+  const [ecgLoading, setEcgLoading] = useState(false);
+  const [ecgError, setEcgError] = useState(false);
+
+  const fetchEcg = async (): Promise<EcgReading[]> => {
+    if (!ecgPlatform) return [];
+    setEcgLoading(true);
+    setEcgError(false);
+    try {
+      const list = await loadEcgReadings(30, 3);
+      setEcgReadings(list);
+      return list;
+    } catch (e) {
+      console.warn("ECG read failed", e);
+      setEcgError(true);
+      setEcgReadings([]);
+      return [];
+    } finally {
+      setEcgLoading(false);
+    }
+  };
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -103,7 +137,7 @@ const ReportsPage = () => {
     `;
   };
 
-  const buildReportHTML = () => {
+  const buildReportHTML = (ecgList: EcgReading[] = []) => {
     const today = format(new Date(), "yyyy-MM-dd HH:mm");
     const dir = isRTL ? "rtl" : "ltr";
     const align = isRTL ? "right" : "left";
@@ -286,6 +320,52 @@ const ReportsPage = () => {
           </tr>`).join("")}</tbody>
         </table>`;
 
+    // ── Apple Watch ECG (iPhone only) ─────────────────────
+    const toneColor = (c: string) =>
+      ecgTone(c) === "alert" ? "#b91c1c" : ecgTone(c) === "ok" ? "#15803d" : "#374151";
+    const ecgTable = ecgList.length === 0
+      ? `<p style="color:#6b7280;font-size:13px;">${isRTL ? "لا توجد تخطيطات قلب من ساعة Apple في آخر 30 يوماً" : "No Apple Watch ECG recordings in the last 30 days"}</p>`
+      : `<table style="width:100%;border-collapse:collapse;">
+          <thead><tr>
+            ${th(isRTL ? "التاريخ" : "Date")}
+            ${th(isRTL ? "الوقت" : "Time")}
+            ${th(isRTL ? "النتيجة" : "Result")}
+            ${th(isRTL ? "متوسط النبض" : "Avg heart rate")}
+            ${th(isRTL ? "الأعراض" : "Symptoms")}
+          </tr></thead>
+          <tbody>${ecgList.map((e) => {
+            const { date, time } = ecgLocalDateTime(e.startDate);
+            return `<tr>
+            ${td(date)}
+            ${td(formatTime12(time, isRTL))}
+            ${td(`<strong style="color:${toneColor(e.classification)};">${ecgLabel(e.classification, isRTL)}</strong>`)}
+            ${td(e.averageHeartRate ? `${Math.round(e.averageHeartRate)} ${isRTL ? "نبضة/د" : "bpm"}` : "—")}
+            ${td(symptomsLabel(e.symptomsStatus, isRTL))}
+          </tr>`;
+          }).join("")}</tbody>
+        </table>`;
+    const ecgStrips = ecgList
+      .filter((e) => e.voltages?.length && e.voltageHz)
+      .map((e) => {
+        const { date, time } = ecgLocalDateTime(e.startDate);
+        return `<div style="margin-top:14px;page-break-inside:avoid;">
+          <div style="font-size:12px;color:#374151;margin-bottom:4px;">
+            <strong>${date} ${formatTime12(time, isRTL)}</strong> — ${ecgLabel(e.classification, isRTL)}
+            ${e.averageHeartRate ? ` — ${Math.round(e.averageHeartRate)} ${isRTL ? "نبضة/د" : "bpm"}` : ""}
+          </div>
+          <div dir="ltr">${ecgStripSVG(e.voltages!, e.voltageHz!)}</div>
+          <div dir="ltr" style="font-size:10px;color:#9ca3af;margin-top:2px;">25 mm/s · 10 mm/mV · Lead I</div>
+        </div>`;
+      })
+      .join("");
+    const ecgSection = !ecgPlatform ? "" : `
+        ${sectionTitle(isRTL ? "❤️ تخطيط القلب من ساعة Apple — آخر 30 يوماً" : "❤️ Apple Watch ECG — Last 30 Days")}
+        ${ecgTable}
+        ${ecgStrips}
+        <p style="font-size:11px;color:#6b7280;margin-top:8px;">${isRTL
+          ? "النتيجة من تطبيق تخطيط القلب في ساعة Apple كما حفظها تطبيق صحتي، وهي ليست تشخيصاً طبياً."
+          : "Results come from the Apple Watch ECG app as saved in Health. They are not a medical diagnosis."}</p>`;
+
     return `
       <div dir="${dir}" style="width:794px;padding:32px;background:#fff;font-family:'Segoe UI','Tahoma','Arial',sans-serif;color:#111827;">
         <!-- Header -->
@@ -313,6 +393,8 @@ const ReportsPage = () => {
 
         ${bsReadings.length > 0 ? `${sectionTitle(isRTL ? "🩸 سكر الدم — آخر 30 يوماً" : "🩸 Blood Sugar — Last 30 Days")}${bsTable}` : ""}
 
+        ${ecgSection}
+
         ${sectionTitle(isRTL ? "📅 المواعيد القادمة" : "📅 Upcoming Appointments")}
         ${apptsTable}
 
@@ -332,10 +414,13 @@ const ReportsPage = () => {
     tempDiv.style.position = "fixed";
     tempDiv.style.left = "-10000px";
     tempDiv.style.top = "0";
-    tempDiv.innerHTML = buildReportHTML();
-    document.body.appendChild(tempDiv);
 
     try {
+      // Read the newest ECGs at export time, so the report is current.
+      const ecgList = ecgPlatform ? await fetchEcg() : [];
+      tempDiv.innerHTML = buildReportHTML(ecgList);
+      document.body.appendChild(tempDiv);
+
       // wait a tick so image loads
       await new Promise((r) => setTimeout(r, 300));
 
@@ -443,7 +528,7 @@ const ReportsPage = () => {
       console.error("Report export failed", e);
       toast.error(isRTL ? "تعذر إنشاء التقرير" : "Failed to generate report");
     } finally {
-      document.body.removeChild(tempDiv);
+      if (tempDiv.parentNode) document.body.removeChild(tempDiv);
       setLoading(false);
     }
   };
@@ -462,8 +547,11 @@ const ReportsPage = () => {
   const formatDob = (iso?: string) => (iso ? iso.replace(/-/g, "/") : "—");
 
   const reportItems = isRTL
-    ? ["بيانات المريض", "قائمة الأدوية والجرعات", "مخطط ضغط الدم لآخر 30 يوماً", "قراءات السكر لآخر 30 يوماً", "المواعيد القادمة", "ملخص التحاليل"]
-    : ["Patient profile", "Medications & dosages", "Blood pressure chart (last 30 days)", "Blood sugar readings (last 30 days)", "Upcoming appointments", "Lab results summary"];
+    ? ["بيانات المريض", "قائمة الأدوية والجرعات", "مخطط ضغط الدم لآخر 30 يوماً", "قراءات السكر لآخر 30 يوماً",
+       ...(ecgPlatform ? ["تخطيط القلب من ساعة Apple لآخر 30 يوماً"] : []), "المواعيد القادمة", "ملخص التحاليل"]
+    : ["Patient profile", "Medications & dosages", "Blood pressure chart (last 30 days)", "Blood sugar readings (last 30 days)",
+       ...(ecgPlatform ? ["Apple Watch ECG (last 30 days)"] : []), "Upcoming appointments", "Lab results summary"];
+  const newestEcg = ecgReadings?.[0];
 
   return (
     <div className="pb-28 pt-header overflow-x-hidden">
@@ -592,6 +680,92 @@ const ReportsPage = () => {
             </span>
           </button>
         </div>
+
+        {/* Apple Watch ECG */}
+        {ecgPlatform ? (
+          <div className="bg-card rounded-3xl p-6 shadow-sm border border-border">
+            <div className="flex items-start gap-3 mb-4">
+              <div className="w-12 h-12 bg-destructive/10 rounded-2xl flex items-center justify-center flex-shrink-0">
+                <HeartPulse className="w-6 h-6 text-destructive" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg font-bold text-foreground">
+                  {isRTL ? "تخطيط القلب من ساعة Apple" : "Apple Watch ECG"}
+                </h3>
+                <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+                  {isRTL
+                    ? "يقرأ دواء+ تخطيطاتك من تطبيق صحتي بإذنك، ولا يكتب فيه شيئاً."
+                    : "Dawaa+ reads your recordings from Health with your permission and never writes to it."}
+                </p>
+              </div>
+            </div>
+
+            {ecgReadings === null ? null : ecgReadings.length === 0 ? (
+              <p className="text-sm text-muted-foreground mb-4 leading-relaxed">
+                {ecgError
+                  ? (isRTL ? "تعذرت قراءة تطبيق صحتي. حاول مرة أخرى." : "Couldn't read Health. Please try again.")
+                  : (isRTL
+                    ? "لا توجد تخطيطات في آخر 30 يوماً. إن سجّلت تخطيطاً بالساعة ولم يظهر، افتح صحتي ← ملفك ← التطبيقات ← دواء+ واسمح بقراءة تخطيطات القلب."
+                    : "No recordings in the last 30 days. If you recorded one and it doesn't show, open Health → your profile → Apps → Dawaa+ and allow Electrocardiograms.")}
+              </p>
+            ) : (
+              <div className="space-y-3 mb-4">
+                {newestEcg?.voltages?.length && newestEcg.voltageHz ? (
+                  <div
+                    dir="ltr"
+                    className="rounded-xl overflow-hidden border border-border"
+                    dangerouslySetInnerHTML={{ __html: ecgStripSVG(newestEcg.voltages.slice(0, Math.round(newestEcg.voltageHz * 10)), newestEcg.voltageHz) }}
+                  />
+                ) : null}
+                <ul className="divide-y divide-border">
+                  {ecgReadings.slice(0, 10).map((e) => {
+                    const { date, time } = ecgLocalDateTime(e.startDate);
+                    const tone = ecgTone(e.classification);
+                    return (
+                      <li key={e.id} className="py-2.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className={`text-sm font-bold ${tone === "alert" ? "text-destructive" : tone === "ok" ? "text-success" : "text-foreground"}`}>
+                            {ecgLabel(e.classification, isRTL)}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {date} · {formatTime12(time, isRTL)}
+                          </p>
+                        </div>
+                        <span className="text-sm font-semibold text-foreground whitespace-nowrap">
+                          {e.averageHeartRate ? `${Math.round(e.averageHeartRate)} ${isRTL ? "نبضة/د" : "bpm"}` : "—"}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  {isRTL
+                    ? "النتيجة من تطبيق تخطيط القلب في الساعة، وليست تشخيصاً طبياً."
+                    : "Results come from the watch's ECG app. They are not a medical diagnosis."}
+                </p>
+              </div>
+            )}
+
+            <button
+              onClick={fetchEcg}
+              disabled={ecgLoading}
+              className="w-full bg-accent text-primary font-bold py-3.5 rounded-2xl flex items-center justify-center gap-2 active:scale-[0.98] transition-transform disabled:opacity-50"
+            >
+              {ecgLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+              <span>
+                {ecgReadings === null
+                  ? (isRTL ? "عرض تخطيطات القلب" : "Show ECG recordings")
+                  : (isRTL ? "تحديث" : "Refresh")}
+              </span>
+            </button>
+          </div>
+        ) : Capacitor.getPlatform() === "android" ? (
+          <p className="text-xs text-muted-foreground text-center px-4">
+            {isRTL
+              ? "تخطيط القلب من ساعة Apple متاح في نسخة iPhone فقط."
+              : "Apple Watch ECG is available in the iPhone version only."}
+          </p>
+        ) : null}
 
         {/* Tip */}
         <div className="bg-primary/5 rounded-3xl p-5 flex gap-4 border border-primary/10">
