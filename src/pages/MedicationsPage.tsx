@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { Pill, Pencil, Trash2, CalendarClock, X, Share2, Loader2, RefreshCw } from "lucide-react";
+import { Pill, Pencil, Trash2, CalendarClock, X, Share2, Loader2, RefreshCw, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { parseISO, format, differenceInDays } from "date-fns";
@@ -199,6 +199,18 @@ const MedicationsPage = () => {
                             <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
                               <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${pct100}%` }} />
                             </div>
+                            {percent <= 0.2 && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigate("/pharmacies");
+                                }}
+                                className="mt-2 w-full py-2 rounded-xl bg-surface-low border border-border text-primary text-sm font-semibold flex items-center justify-center gap-1.5"
+                              >
+                                <MapPin className="w-4 h-4" />
+                                {isRTL ? "ابحث عن صيدلية قريبة" : "Find a nearby pharmacy"}
+                              </button>
+                            )}
                           </div>
                         );
                       })()}

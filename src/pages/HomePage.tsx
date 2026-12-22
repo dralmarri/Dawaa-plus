@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Pill, Heart, CalendarDays, FlaskConical, Check, AlertTriangle, FileText, Sunrise, Sun, Moon, Droplet } from "lucide-react";
+import { Pill, Heart, CalendarDays, FlaskConical, Check, AlertTriangle, FileText, Sunrise, Sun, Moon, Droplet, MapPin, ChevronLeft } from "lucide-react";
 import { store } from "@/lib/store";
 import { generateTodayDoses, markDoseTaken, markDoseMissed, undoDose } from "@/lib/dose-tracker";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -140,7 +140,7 @@ const HomePage = () => {
 
   return (
     <div className="pb-28 px-4 pt-header overflow-x-hidden">
-      {/* TopAppBar: app title with the Dawaa+ badge */}
+      {/* TopAppBar: app icon and its current name */}
       <div className="fixed top-0 left-0 right-0 z-40 bg-card safe-top border-b border-border">
         <div className="flex items-center gap-2.5 px-4 py-3 min-h-[3.75rem]">
           <img
@@ -148,10 +148,8 @@ const HomePage = () => {
             alt=""
             className="w-9 h-9 rounded-xl object-cover shadow-sm border border-border"
           />
-          <h1 className="text-xl font-bold text-foreground">{isRTL ? "أدويتي" : "My Medicines"}</h1>
-          <span dir="ltr" className="text-xs font-bold px-2.5 py-1 rounded-full bg-primary text-primary-foreground">
-            {isRTL ? "دواء+" : "Dawaa+"}
-          </span>
+          <h1 className="text-xl font-bold text-foreground" dir="ltr">Dawaa+</h1>
+          <span className="text-xs text-muted-foreground">{isRTL ? "رفيقك الصحي" : "Your health companion"}</span>
         </div>
       </div>
 
@@ -273,7 +271,7 @@ const HomePage = () => {
         );
       })()}
       <h2 className="text-lg font-bold text-foreground mb-3">{isRTL ? "الخدمات" : "Services"}</h2>
-      <div className="grid grid-cols-2 gap-3 mb-6">
+      <div className="grid grid-cols-2 gap-3 mb-3">
         {quickLinks.map((link) => (
           <button
             key={link.path}
@@ -287,6 +285,20 @@ const HomePage = () => {
           </button>
         ))}
       </div>
+
+      <button
+        onClick={() => navigate("/pharmacies")}
+        className="w-full bg-card rounded-2xl p-4 mb-6 flex items-center gap-3 border border-border shadow-sm hover:border-primary/40 active:scale-[0.99] transition text-start"
+      >
+        <span className="w-12 h-12 shrink-0 rounded-2xl bg-primary/10 flex items-center justify-center">
+          <MapPin className="w-6 h-6 text-primary" />
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className="block text-base font-bold text-foreground">{isRTL ? "الصيدليات القريبة والمناوبة" : "Nearby & On-duty Pharmacies"}</span>
+          <span className="block text-sm text-muted-foreground">{isRTL ? "أقرب الصيدليات إليك وساعات عملها" : "The closest pharmacies and their hours"}</span>
+        </span>
+        <ChevronLeft className={`w-5 h-5 text-muted-foreground shrink-0 ${isRTL ? "" : "rotate-180"}`} />
+      </button>
 
 
     </div>
