@@ -1,0 +1,5 @@
+Lexend (https://github.com/googlefonts/lexend) and Readex Pro
+(https://github.com/ThomDesigns/readexpro) are licensed under the
+SIL Open Font License, Version 1.1: https://openfontlicense.org
+Files here are the Google Fonts subsets: Lexend latin + latin-ext,
+Readex Pro arabic (Readex Pro is Lexend's Arabic companion).

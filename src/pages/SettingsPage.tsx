@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import AuthPage from "@/pages/AuthPage";
 import PageHeader from "@/components/PageHeader";
-import { Share2, FileText, Shield, Mail, Info, LogOut, LogIn, ChevronRight, ChevronLeft, Moon, Sun, Trash2, MessageCircle, Send, Copy, X, MapPin, Globe, Smartphone, Bell, Languages, Siren } from "lucide-react";
+import { Share2, FileText, Shield, Mail, LogOut, LogIn, ChevronRight, ChevronLeft, Moon, Trash2, MessageCircle, Send, Copy, X, Globe, Smartphone, Bell, Languages, Siren, Palette, Type, Pencil, User, Check } from "lucide-react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -14,7 +14,8 @@ import ReminderLeadPicker from "@/components/ReminderLeadPicker";
 import { parseLead, medLeadToStore, MED_LEAD_MAX } from "@/lib/reminderLead";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
-import { useTheme } from "@/contexts/ThemeContext";
+import { useTheme, ACCENTS, FONT_SIZES, type Accent, type FontSize } from "@/contexts/ThemeContext";
+import UserProfileDialog from "@/components/UserProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
 import { requestNotificationPermission, scheduleMedicationNotifications, getPermissionStatus } from "@/lib/notifications";
 
@@ -25,7 +26,7 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
   const navigate = useNavigate();
   const { t, lang, setLang, isRTL } = useLanguage();
   const { logOut, user } = useAuth();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, accent, setAccent, fontSize, setFontSize } = useTheme();
   const [settings, setSettings] = useState<AppSettings>(store.getSettings());
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [deleteInput, setDeleteInput] = useState("");
@@ -34,7 +35,7 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
   const [signOutConfirm, setSignOutConfirm] = useState(false);
   const [showAuthOverlay, setShowAuthOverlay] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
-  const [themeOpen, setThemeOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   
 
@@ -153,12 +154,38 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
     { icon: Share2, label: t.shareApp, action: handleShareApp },
   ];
 
+  const APP_VERSION = "1.1.5";
+
   const aboutItems = [
-    { icon: FileText, label: t.termsOfUse, path: "/terms" },
     { icon: Shield, label: t.privacyPolicy, path: "/privacy" },
+    { icon: FileText, label: t.termsOfUse, path: "/terms" },
     { icon: Mail, label: t.contactUs, action: () => navigate("/contact") },
-    { icon: Info, label: t.version, value: "1.1.5" },
   ];
+
+  // Colour swatches (hex is only for the preview dot; the app uses the CSS variables)
+  const accentSwatches: Record<Accent, { hex: string; ar: string; en: string }> = {
+    blue: { hex: "#137fec", ar: "أزرق", en: "Blue" },
+    navy: { hex: "#1e3a8a", ar: "كحلي", en: "Navy" },
+    brown: { hex: "#7c5a3a", ar: "بني دافئ", en: "Warm brown" },
+    sky: { hex: "#0b8fcf", ar: "أزرق فاتح", en: "Light blue" },
+    orange: { hex: "#e8670c", ar: "برتقالي", en: "Orange" },
+  };
+  const fontSizeLabels: Record<FontSize, { ar: string; en: string; sample: string }> = {
+    normal: { ar: "عادي", en: "Normal", sample: "text-sm" },
+    large: { ar: "كبير", en: "Large", sample: "text-base" },
+    xl: { ar: "كبير جداً", en: "Extra large", sample: "text-lg" },
+  };
+
+  const sectionTitle = (text: string) => (
+    <h3 className="text-sm font-bold text-muted-foreground px-1 mb-2 mt-2">{text}</h3>
+  );
+
+  const Switch = ({ on, onToggle, label }: { on: boolean; onToggle: () => void; label: string }) => (
+    <button onClick={onToggle} role="switch" aria-checked={on} aria-label={label}
+      className={`w-12 h-7 rounded-full transition-colors relative flex-shrink-0 ${on ? "bg-primary" : "bg-border"}`}>
+      <span className={`absolute top-0.5 w-6 h-6 rounded-full bg-card shadow transition-all ${on ? "ltr:right-0.5 rtl:left-0.5" : "ltr:left-0.5 rtl:right-0.5"}`} />
+    </button>
+  );
 
   if (showAuthOverlay) {
     return <AuthPage onSkip={() => setShowAuthOverlay(false)} onSignedIn={() => setShowAuthOverlay(false)} />;
@@ -166,65 +193,32 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
 
   return (
     <div className="pb-28 pt-header overflow-x-hidden">
-      <PageHeader title={t.settings} showBack />
+      <PageHeader title={isRTL ? "الملف الشخصي والإعدادات" : "Profile & Settings"} />
 
-      <div className="px-4 space-y-4">
-        {(() => {
-          const totalNotifs = 3;
-          const activeNotifs = [settings.notifications, settings.bpReminders, settings.bloodSugarReminders].filter(Boolean).length;
-          const notifSummary = activeNotifs === totalNotifs
-            ? t.enabled
-            : activeNotifs === 0
-              ? t.disabled
-              : `${activeNotifs}/${totalNotifs} ${isRTL ? "مفعّلة" : "On"}`;
-          const rows = [
-            { icon: Languages, label: t.language, value: lang === "ar" ? "العربية" : "English", onClick: () => setLanguageOpen(true) },
-            { icon: theme === "dark" ? Moon : Sun, label: t.theme, value: theme === "dark" ? t.darkMode : t.lightMode, onClick: () => setThemeOpen(true) },
-            { icon: Bell, label: t.notifications, value: notifSummary, onClick: () => setNotificationsOpen(true) },
-            {
-              icon: Siren,
-              label: isRTL ? "جهة اتصال الطوارئ" : "Emergency Contact",
-              value: settings.emergencyContact?.name
-                ? `${settings.emergencyContact.name} · ${settings.emergencyContact.phone}`
-                : (isRTL ? "غير محددة" : "Not set"),
-              onClick: () => navigate("/emergency-contact"),
-            },
-          ];
-          return (
-            <div className="bg-card rounded-2xl border border-border divide-y divide-border overflow-hidden">
-              {rows.map((row) => (
-                <button key={row.label} onClick={row.onClick}
-                  className="w-full flex items-center justify-between px-5 py-4 hover:bg-muted/30 transition-colors text-start">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <row.icon className="w-5 h-5 text-primary flex-shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-foreground font-medium truncate">{row.label}</p>
-                      <p className="text-xs text-muted-foreground truncate">{row.value}</p>
-                    </div>
-                  </div>
-                  <Chevron className="w-5 h-5 text-muted-foreground flex-shrink-0" />
-                </button>
-              ))}
-            </div>
-          );
-        })()}
-
-        {/* Account info row (read-only) */}
-        <div className="bg-card rounded-2xl border border-border p-5 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-            <Mail className="w-5 h-5 text-primary" />
+      <div className="px-4 space-y-5 mt-2">
+        {/* Profile card */}
+        <div className="bg-card rounded-2xl border border-border shadow-sm p-4 flex items-center gap-3">
+          <div className="w-14 h-14 rounded-full bg-primary-fixed flex items-center justify-center flex-shrink-0">
+            <User className="w-7 h-7 text-primary" />
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-xs text-muted-foreground">{isRTL ? "الحساب الحالي" : "Current account"}</p>
+            <p className="text-lg font-bold text-foreground truncate">
+              {settings.userName || (isRTL ? "مستخدم دواء+" : "Dawaa+ user")}
+            </p>
             {user ? (
-              <p className="text-sm font-bold text-foreground truncate" dir="ltr">{user.email}</p>
+              <p className="text-sm text-muted-foreground truncate" dir="ltr" style={{ textAlign: isRTL ? "right" : "left" }}>{user.email}</p>
             ) : (
-              <p className="text-sm font-bold text-muted-foreground">{isRTL ? "وضع الضيف (بدون حساب)" : "Guest mode (no account)"}</p>
+              <p className="text-sm text-muted-foreground">{isRTL ? "وضع الضيف (بدون حساب)" : "Guest mode (no account)"}</p>
             )}
           </div>
+          <button onClick={() => setProfileOpen(true)}
+            className="h-10 px-3 rounded-xl bg-primary-fixed text-primary font-semibold text-sm flex items-center gap-1.5 flex-shrink-0">
+            <Pencil className="w-4 h-4" />
+            {isRTL ? "تعديل" : "Edit"}
+          </button>
         </div>
 
-        {/* Login button shown directly under account row for guest users */}
+        {/* Login button shown directly under the profile card for guest users */}
         {!user && (
           <button onClick={() => navigate("/auth", { state: { fromSettings: true } })}
             className="bg-card rounded-2xl border border-primary w-full flex items-center justify-between px-5 py-4">
@@ -235,6 +229,122 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
             <Chevron className="w-5 h-5 text-muted-foreground" />
           </button>
         )}
+
+        {/* Appearance & colours */}
+        <div>
+          {sectionTitle(isRTL ? "المظهر والألوان" : "Appearance & colours")}
+          <div className="bg-card rounded-2xl border border-border shadow-sm divide-y divide-border overflow-hidden">
+            <div className="flex items-center justify-between gap-3 px-5 py-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <Moon className="w-5 h-5 text-primary flex-shrink-0" />
+                <p className="text-foreground font-medium">{t.darkMode}</p>
+              </div>
+              <Switch on={theme === "dark"} onToggle={toggleTheme} label={t.darkMode} />
+            </div>
+            <div className="px-5 py-4">
+              <div className="flex items-center gap-3 mb-3">
+                <Palette className="w-5 h-5 text-primary flex-shrink-0" />
+                <p className="text-foreground font-medium">{isRTL ? "لون التطبيق" : "App colour"}</p>
+              </div>
+              <div className="grid grid-cols-5 gap-2">
+                {ACCENTS.map((a) => {
+                  const sw = accentSwatches[a];
+                  const active = accent === a;
+                  return (
+                    <button key={a} onClick={() => setAccent(a)} aria-pressed={active}
+                      className="flex flex-col items-center gap-1.5 min-w-0">
+                      <span className={`w-10 h-10 rounded-full flex items-center justify-center ring-offset-2 ring-offset-card ${active ? "ring-2 ring-foreground" : ""}`}
+                        style={{ backgroundColor: sw.hex }}>
+                        {active && <Check className="w-5 h-5 text-white" />}
+                      </span>
+                      <span className={`text-xs text-center leading-tight ${active ? "text-foreground font-bold" : "text-muted-foreground"}`}>
+                        {isRTL ? sw.ar : sw.en}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Language & accessibility */}
+        <div>
+          {sectionTitle(isRTL ? "اللغة وإمكانية الوصول" : "Language & accessibility")}
+          <div className="bg-card rounded-2xl border border-border shadow-sm divide-y divide-border overflow-hidden">
+            <button onClick={() => setLanguageOpen(true)}
+              className="w-full flex items-center justify-between px-5 py-4 hover:bg-muted/30 transition-colors text-start">
+              <div className="flex items-center gap-3 min-w-0">
+                <Languages className="w-5 h-5 text-primary flex-shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-foreground font-medium truncate">{t.language}</p>
+                  <p className="text-xs text-muted-foreground truncate">{lang === "ar" ? "العربية" : "English"}</p>
+                </div>
+              </div>
+              <Chevron className="w-5 h-5 text-muted-foreground flex-shrink-0" />
+            </button>
+            <div className="px-5 py-4">
+              <div className="flex items-center gap-3 mb-3">
+                <Type className="w-5 h-5 text-primary flex-shrink-0" />
+                <p className="text-foreground font-medium">{isRTL ? "حجم الخط" : "Text size"}</p>
+              </div>
+              <div className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-surface-low">
+                {FONT_SIZES.map((f) => {
+                  const active = fontSize === f;
+                  const l = fontSizeLabels[f];
+                  return (
+                    <button key={f} onClick={() => setFontSize(f)} aria-pressed={active}
+                      className={`py-2.5 rounded-lg font-semibold transition-colors ${l.sample} ${active ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground"}`}>
+                      {isRTL ? l.ar : l.en}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Notifications & privacy */}
+        {(() => {
+          const totalNotifs = 3;
+          const activeNotifs = [settings.notifications, settings.bpReminders, settings.bloodSugarReminders].filter(Boolean).length;
+          const notifSummary = activeNotifs === totalNotifs
+            ? t.enabled
+            : activeNotifs === 0
+              ? t.disabled
+              : `${activeNotifs}/${totalNotifs} ${isRTL ? "مفعّلة" : "On"}`;
+          const rows = [
+            { icon: Bell, label: t.notifications, value: notifSummary, onClick: () => setNotificationsOpen(true) },
+            {
+              icon: Siren,
+              label: isRTL ? "جهة الاتصال الموثوقة" : "Trusted contact",
+              value: settings.emergencyContact?.name
+                ? `${settings.emergencyContact.name} · ${settings.emergencyContact.phone}`
+                : (isRTL ? "غير محددة" : "Not set"),
+              onClick: () => navigate("/emergency-contact"),
+            },
+          ];
+          return (
+            <div>
+              {sectionTitle(isRTL ? "التنبيهات والخصوصية" : "Notifications & privacy")}
+              <div className="bg-card rounded-2xl border border-border shadow-sm divide-y divide-border overflow-hidden">
+                {rows.map((row) => (
+                  <button key={row.label} onClick={row.onClick}
+                    className="w-full flex items-center justify-between px-5 py-4 hover:bg-muted/30 transition-colors text-start">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <row.icon className="w-5 h-5 text-primary flex-shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-foreground font-medium truncate">{row.label}</p>
+                        <p className="text-xs text-muted-foreground truncate">{row.value}</p>
+                      </div>
+                    </div>
+                    <Chevron className="w-5 h-5 text-muted-foreground flex-shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Language Dialog */}
         <Dialog open={languageOpen} onOpenChange={setLanguageOpen}>
@@ -252,24 +362,6 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
             </div>
           </DialogContent>
         </Dialog>
-
-        {/* Theme Dialog */}
-        <Dialog open={themeOpen} onOpenChange={setThemeOpen}>
-          <DialogContent className="max-w-md" dir={isRTL ? "rtl" : "ltr"}>
-            <DialogHeader><DialogTitle>{t.theme}</DialogTitle></DialogHeader>
-            <div className="flex items-center justify-between pt-2">
-              <div className="flex items-center gap-3">
-                {theme === "dark" ? <Moon className="w-5 h-5 text-primary" /> : <Sun className="w-5 h-5 text-primary" />}
-                <p className="text-sm text-muted-foreground">{theme === "dark" ? t.darkMode : t.lightMode}</p>
-              </div>
-              <button onClick={toggleTheme}
-                className={`w-12 h-7 rounded-full transition-colors relative ${theme === "dark" ? "bg-primary" : "bg-border"}`}>
-                <span className={`absolute top-0.5 w-6 h-6 rounded-full bg-card shadow transition-all ${theme === "dark" ? "ltr:right-0.5 rtl:left-0.5" : "ltr:left-0.5 rtl:right-0.5"}`} />
-              </button>
-            </div>
-          </DialogContent>
-        </Dialog>
-
 
         {/* Notifications Dialog */}
         <Dialog open={notificationsOpen} onOpenChange={setNotificationsOpen}>
@@ -419,44 +511,38 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
 
 
 
-        {/* Menu Items */}
-        <div className="bg-card rounded-2xl border border-border divide-y divide-border">
-          {menuItems.map((item) => (
-            <button key={item.label} onClick={() => item.action ? item.action() : null}
-              className="w-full flex items-center justify-between px-5 py-4">
-              <div className="flex items-center gap-3">
-                <item.icon className="w-5 h-5 text-primary" />
-                <span className="text-foreground font-medium">{item.label}</span>
-              </div>
-              <Chevron className="w-5 h-5 text-muted-foreground" />
-            </button>
-          ))}
+        {/* Support & information */}
+        <div>
+          {sectionTitle(isRTL ? "الدعم والمعلومات" : "Support & information")}
+          <div className="bg-card rounded-2xl border border-border shadow-sm divide-y divide-border overflow-hidden">
+            {aboutItems.map((item) => (
+              <button key={item.label} onClick={() => { if (item.action) item.action(); else if (item.path) navigate(item.path); }}
+                className="w-full flex items-center justify-between px-5 py-4 hover:bg-muted/30 transition-colors">
+                <div className="flex items-center gap-3">
+                  <item.icon className="w-5 h-5 text-primary" />
+                  <span className="text-foreground font-medium">{item.label}</span>
+                </div>
+                <Chevron className="w-5 h-5 text-muted-foreground" />
+              </button>
+            ))}
+            {menuItems.map((item) => (
+              <button key={item.label} onClick={() => item.action ? item.action() : null}
+                className="w-full flex items-center justify-between px-5 py-4 hover:bg-muted/30 transition-colors">
+                <div className="flex items-center gap-3">
+                  <item.icon className="w-5 h-5 text-primary" />
+                  <span className="text-foreground font-medium">{item.label}</span>
+                </div>
+                <Chevron className="w-5 h-5 text-muted-foreground" />
+              </button>
+            ))}
+          </div>
         </div>
-
-        {/* About */}
-        <div className="bg-card rounded-2xl border border-border divide-y divide-border">
-          <div className="px-5 py-3"><h3 className="font-bold text-foreground">{t.about}</h3></div>
-          {aboutItems.map((item) => (
-            <button key={item.label} onClick={() => { if (item.action) item.action(); else if (item.path) navigate(item.path); }}
-              className="w-full flex items-center justify-between px-5 py-4">
-              <div className="flex items-center gap-3">
-                <item.icon className="w-5 h-5 text-primary" />
-                <span className="text-foreground font-medium">{item.label}</span>
-              </div>
-              {item.value ? <span className="text-muted-foreground">{item.value}</span> : <Chevron className="w-5 h-5 text-muted-foreground" />}
-            </button>
-          ))}
-        </div>
-
 
         {user && (
           <button onClick={() => setSignOutConfirm(true)}
-            className="bg-card rounded-2xl border border-border w-full flex items-center justify-between px-5 py-4 mb-4">
-            <div className="flex items-center gap-3">
-              <LogOut className="w-5 h-5 text-destructive" />
-              <span className="text-destructive font-medium">{t.signOut}</span>
-            </div>
-            <Chevron className="w-5 h-5 text-muted-foreground" />
+            className="w-full rounded-2xl bg-destructive/10 border border-destructive/30 flex items-center justify-center gap-2 px-5 py-4 mt-2">
+            <LogOut className="w-5 h-5 text-destructive" />
+            <span className="text-destructive font-bold">{t.signOut}</span>
           </button>
         )}
 
@@ -471,6 +557,12 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
             <Chevron className="w-5 h-5 text-muted-foreground" />
           </button>
         )}
+
+        <p className="text-center text-sm text-muted-foreground pt-2 pb-4">
+          {t.version} {APP_VERSION}
+        </p>
+
+        <UserProfileDialog open={profileOpen} onOpenChange={setProfileOpen} onSaved={setSettings} />
       </div>
 
       {/* Share app modal - unified */}
@@ -481,7 +573,7 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
           onClick={() => setShareOpen(false)}
         >
           <div
-            className="bg-card rounded-3xl w-full max-w-md p-6 space-y-4 border border-border my-auto"
+            className="bg-card rounded-2xl w-full max-w-md p-6 space-y-4 border border-border my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -604,7 +696,7 @@ const SettingsPage = ({ onSwitchToAuth }: { onSwitchToAuth?: () => void }) => {
       {/* Delete account confirmation modal */}
       {deleteConfirm && createPortal(
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[70] p-4 overflow-y-auto" dir={isRTL ? "rtl" : "ltr"}>
-          <div className="bg-card rounded-3xl w-full max-w-md p-6 space-y-4 border border-border my-auto">
+          <div className="bg-card rounded-2xl w-full max-w-md p-6 space-y-4 border border-border my-auto">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-full bg-destructive/10 flex items-center justify-center">
                 <Trash2 className="w-6 h-6 text-destructive" />

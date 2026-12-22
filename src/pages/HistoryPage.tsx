@@ -70,7 +70,7 @@ const HistoryPage = () => {
 
   return (
     <div className="pb-28 pt-header overflow-x-hidden">
-      <PageHeader title={t.doseHistory} showBack />
+      <PageHeader title={t.doseHistory} />
 
       {/* Adherence stats */}
       <div className="px-4 mb-4">
@@ -138,7 +138,7 @@ const HistoryPage = () => {
           {grouped.map(({ date, records: dayRecords }) => (
             <div key={date}>
               <h3 className="text-sm font-bold text-muted-foreground mb-2">{formatDate(date)}</h3>
-              <div className="bg-card rounded-3xl border-2 border-primary/30 shadow-sm divide-y divide-border">
+              <div className="bg-card rounded-2xl border-2 border-primary/30 shadow-sm divide-y divide-border">
                 {dayRecords.map((rec) => (
                   <div key={rec.id} className="flex items-center justify-between gap-3 p-4">
                     <div className="flex items-center gap-4 flex-1 min-w-0">

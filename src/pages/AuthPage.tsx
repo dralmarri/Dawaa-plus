@@ -65,14 +65,14 @@ const AuthPage = ({ onSkip, onSignedIn }: AuthPageProps) => {
     <div className="h-[100dvh] overflow-hidden bg-background flex flex-col items-center justify-center px-4 py-4" dir={isRTL ? "rtl" : "ltr"}>
       {/* Logo */}
       <div className="mb-8 text-center">
-        <div className="w-20 h-20 rounded-3xl overflow-hidden mx-auto mb-4 shadow-lg">
+        <div className="w-20 h-20 rounded-2xl overflow-hidden mx-auto mb-4 shadow-lg">
           <img src={appIcon} alt="Dawaa+" className="w-full h-full object-cover" />
         </div>
         <h1 className="text-2xl font-bold text-foreground" dir="ltr">Dawaa+</h1>
         <p className="text-sm text-muted-foreground mt-1">رفيقك الصحي</p>
       </div>
 
-      <div className="w-full max-w-sm bg-card border border-border rounded-3xl p-6 shadow-sm space-y-4">
+      <div className="w-full max-w-sm bg-card border border-border rounded-2xl p-6 shadow-sm space-y-4">
         {/* Title */}
         <div className="text-center">
           <h2 className="text-xl font-bold text-foreground">

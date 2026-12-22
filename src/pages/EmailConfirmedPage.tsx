@@ -44,7 +44,7 @@ const EmailConfirmedPage = () => {
 
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center px-4 text-center" dir={ar ? "rtl" : "ltr"}>
-      <div className="w-20 h-20 rounded-3xl overflow-hidden mx-auto mb-4 shadow-lg">
+      <div className="w-20 h-20 rounded-2xl overflow-hidden mx-auto mb-4 shadow-lg">
         <img src={appIcon} alt="Dawaa+" className="w-full h-full object-cover" />
       </div>
       <h1 className="text-2xl font-bold text-foreground mb-2" dir="ltr">Dawaa+</h1>

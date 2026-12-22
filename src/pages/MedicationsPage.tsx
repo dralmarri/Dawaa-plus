@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { Pill, Pencil, Trash2, CalendarClock, X, Share2, Loader2, RefreshCw } from "lucide-react";
+import { Pill, Pencil, Trash2, CalendarClock, X, Share2, Loader2, RefreshCw, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { parseISO, format, differenceInDays } from "date-fns";
@@ -107,14 +107,13 @@ const MedicationsPage = () => {
     <div className="pb-28 pt-header overflow-x-hidden">
       <PageHeader
         title={t.medications}
-        showBack
         onAdd={() => navigate("/medications/add")}
         actions={medications.length > 0 ? (
           <button
             onClick={handleShareList}
             disabled={exporting}
             aria-label={isRTL ? "مشاركة أو طباعة قائمة الأدوية" : "Share or print medication list"}
-            className="h-9 shrink-0 rounded-xl bg-card border border-[hsl(var(--nav-border))] px-3 flex items-center justify-center gap-1.5 text-primary text-sm font-semibold disabled:opacity-60"
+            className="h-9 shrink-0 rounded-xl bg-surface-low border border-border px-3 flex items-center justify-center gap-1.5 text-primary text-sm font-semibold disabled:opacity-60"
           >
             {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
             {isRTL ? "مشاركة" : "Share"}
@@ -145,7 +144,7 @@ const MedicationsPage = () => {
             <div
               key={med.id}
               onClick={() => setDetailMed(med)}
-              className="bg-card rounded-3xl border-2 border-primary/30 p-4 shadow-sm cursor-pointer hover:border-primary/50 transition-colors"
+              className="bg-card rounded-2xl border-2 border-primary/30 p-4 shadow-sm cursor-pointer hover:border-primary/50 transition-colors"
             >
               <div className="flex items-start gap-3">
                 {med.imageUrl ? (
@@ -200,6 +199,18 @@ const MedicationsPage = () => {
                             <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
                               <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${pct100}%` }} />
                             </div>
+                            {percent <= 0.2 && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigate("/pharmacies");
+                                }}
+                                className="mt-2 w-full py-2 rounded-xl bg-surface-low border border-border text-primary text-sm font-semibold flex items-center justify-center gap-1.5"
+                              >
+                                <MapPin className="w-4 h-4" />
+                                {isRTL ? "ابحث عن صيدلية قريبة" : "Find a nearby pharmacy"}
+                              </button>
+                            )}
                           </div>
                         );
                       })()}

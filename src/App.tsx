@@ -23,6 +23,7 @@ const AddMedicationPage = lazy(() => import("@/pages/AddMedicationPage"));
 const HistoryPage = lazy(() => import("@/pages/HistoryPage"));
 const SettingsPage = lazy(() => import("@/pages/SettingsPage"));
 const EmergencyContactPage = lazy(() => import("@/pages/EmergencyContactPage"));
+const PharmaciesPage = lazy(() => import("@/pages/PharmaciesPage"));
 const TermsOfUsePage = lazy(() => import("@/pages/TermsOfUsePage"));
 const PrivacyPolicyPage = lazy(() => import("@/pages/PrivacyPolicyPage"));
 const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
@@ -206,6 +207,7 @@ const AppRoutes = () => {
         <Route path="/appointments" element={<ProtectedRoute guestMode={guestMode}><AppointmentsPage /></ProtectedRoute>} />
         <Route path="/lab-tests" element={<ProtectedRoute guestMode={guestMode}><LabTestsPage /></ProtectedRoute>} />
         <Route path="/reports" element={<ProtectedRoute guestMode={guestMode}><ReportsPage /></ProtectedRoute>} />
+        <Route path="/pharmacies" element={<ProtectedRoute guestMode={guestMode}><PharmaciesPage /></ProtectedRoute>} />
         <Route path="/emergency-contact" element={<ProtectedRoute guestMode={guestMode}><EmergencyContactPage /></ProtectedRoute>} />
         
         <Route path="/terms" element={<TermsOfUsePage />} />
