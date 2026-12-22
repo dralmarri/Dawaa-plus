@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 interface PageHeaderProps {
@@ -13,22 +13,25 @@ interface PageHeaderProps {
   actions?: ReactNode;
 }
 
+/** TopAppBar: white surface with a thin bottom border, back arrow on sub-screens. */
 const PageHeader = ({ title, subtitle, showBack, onAdd, actions }: PageHeaderProps) => {
   const navigate = useNavigate();
   const { isRTL } = useLanguage();
-  const BackIcon = isRTL ? ChevronRight : ChevronLeft;
+  // In RTL the "back" direction points right (arrow_forward)
+  const BackIcon = isRTL ? ArrowRight : ArrowLeft;
 
   return (
-    <div className="fixed top-0 left-0 right-0 w-full z-40 bg-[hsl(var(--nav-bg))] safe-top border-b border-[hsl(var(--nav-border))]">
-      <div className="flex items-center justify-between gap-2 px-3 py-3">
+    <div className="fixed top-0 left-0 right-0 w-full z-40 bg-card safe-top border-b border-border">
+      <div className="flex items-center justify-between gap-2 px-3 py-3 min-h-[3.75rem]">
         {/* Start side: back + title/subtitle */}
         <div className="flex items-center gap-2 min-w-0">
           {showBack && (
             <button
               onClick={() => navigate(-1)}
-              className="w-9 h-9 shrink-0 rounded-xl bg-card border border-[hsl(var(--nav-border))] flex items-center justify-center text-foreground"
+              aria-label={isRTL ? "رجوع" : "Back"}
+              className="w-10 h-10 shrink-0 rounded-full hover:bg-surface-low flex items-center justify-center text-foreground"
             >
-              <BackIcon className="w-5 h-5" />
+              <BackIcon className="w-6 h-6" />
             </button>
           )}
           <div className="min-w-0">
@@ -46,7 +49,8 @@ const PageHeader = ({ title, subtitle, showBack, onAdd, actions }: PageHeaderPro
         {onAdd && (
           <button
             onClick={onAdd}
-            className="w-9 h-9 shrink-0 rounded-xl bg-primary flex items-center justify-center text-primary-foreground"
+            aria-label={isRTL ? "إضافة" : "Add"}
+            className="w-10 h-10 shrink-0 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-sm"
           >
             <Plus className="w-5 h-5" />
           </button>

@@ -472,7 +472,7 @@ const ReportsPage = () => {
       <div className="px-5 pt-4 space-y-6">
         {/* Patient profile */}
         {isEmptyProfile ? (
-          <div className="bg-card rounded-3xl p-6 shadow-sm border border-border flex flex-col items-center text-center">
+          <div className="bg-card rounded-2xl p-6 shadow-sm border border-border flex flex-col items-center text-center">
             <div className="w-20 h-20 rounded-full border-2 border-dashed border-border bg-muted/40 flex items-center justify-center mb-4">
               <UserPlus className="w-8 h-8 text-muted-foreground" />
             </div>
@@ -492,7 +492,7 @@ const ReportsPage = () => {
         ) : (
           <button
             onClick={() => setProfileOpen(true)}
-            className="w-full text-start bg-card rounded-3xl p-5 shadow-sm border border-border active:scale-[0.98] transition-transform"
+            className="w-full text-start bg-card rounded-2xl p-5 shadow-sm border border-border active:scale-[0.98] transition-transform"
           >
             <div className="flex items-start justify-between mb-4">
               <div className="flex items-center gap-3 min-w-0">
@@ -557,7 +557,7 @@ const ReportsPage = () => {
         )}
 
         {/* Comprehensive report */}
-        <div className="bg-card rounded-3xl p-6 shadow-sm border border-border">
+        <div className="bg-card rounded-2xl p-6 shadow-sm border border-border">
           <div className="mb-6">
             <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center mb-4">
               <FilePlus2 className="w-6 h-6 text-primary" />
@@ -594,7 +594,7 @@ const ReportsPage = () => {
         </div>
 
         {/* Tip */}
-        <div className="bg-primary/5 rounded-3xl p-5 flex gap-4 border border-primary/10">
+        <div className="bg-primary/5 rounded-2xl p-5 flex gap-4 border border-primary/10">
           <span className="text-xl leading-none">💡</span>
           <p className="text-sm text-primary leading-relaxed">
             {isRTL

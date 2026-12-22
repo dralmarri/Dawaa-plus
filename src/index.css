@@ -3,62 +3,97 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  :root {
-    --background: 140 20% 97%;
-    --foreground: 210 20% 12%;
+/* Self-hosted fonts (bundled with the app so they work offline).
+   Lexend has no Arabic letters, so Arabic falls back to Readex Pro,
+   which is Lexend's Arabic companion design. */
+@font-face {
+  font-family: 'Lexend';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/lexend-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Lexend';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/lexend-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Readex Pro';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/readex-pro-arabic.woff2') format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
 
-    --card: 0 0% 100%;
-    --card-foreground: 210 20% 12%;
+@layer base {
+  /* Design system: primary #137fec, background #f9f9ff, cards #ffffff,
+     surface-container-low #f1f3fd, surface-container #ebeef8. */
+  :root {
+    --background: 240 100% 99%;          /* #f9f9ff */
+    --foreground: 222 30% 14%;
+
+    --card: 0 0% 100%;                   /* surface-container-lowest #ffffff */
+    --card-foreground: 222 30% 14%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 210 20% 12%;
+    --popover-foreground: 222 30% 14%;
 
-    --primary: 152 52% 24%;
+    --primary: 210 85% 50%;              /* #137fec */
     --primary-foreground: 0 0% 100%;
+    --primary-fixed: 212 100% 93%;       /* light tint for active nav item */
+    --primary-fixed-foreground: 210 85% 38%;
 
-    --secondary: 140 20% 95%;
-    --secondary-foreground: 152 52% 24%;
+    --surface-low: 230 78% 97%;          /* #f1f3fd */
+    --surface: 226 50% 95%;              /* #ebeef8 */
 
-    --muted: 140 15% 93%;
-    --muted-foreground: 210 10% 50%;
+    --secondary: 230 78% 97%;
+    --secondary-foreground: 210 85% 40%;
 
-    --accent: 140 30% 94%;
-    --accent-foreground: 152 52% 24%;
+    --muted: 226 50% 95%;
+    --muted-foreground: 220 12% 40%;
 
-    --nav-bg: 140 45% 90%;
-    --nav-border: 140 35% 80%;
+    --accent: 230 78% 97%;
+    --accent-foreground: 210 85% 40%;
 
-    --destructive: 0 72% 51%;
+    --nav-bg: 0 0% 100%;
+    --nav-border: 226 30% 88%;
+
+    --destructive: 0 72% 48%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 142 60% 45%;
+    --success: 142 64% 36%;
     --success-foreground: 0 0% 100%;
 
-    --warning: 38 92% 50%;
+    --warning: 36 92% 46%;
     --warning-foreground: 0 0% 100%;
 
-    --info: 217 71% 53%;
+    --info: 210 85% 50%;
     --info-foreground: 0 0% 100%;
 
-    --heart: 0 80% 55%;
+    --heart: 0 78% 52%;
 
-    --border: 140 15% 90%;
-    --input: 140 15% 90%;
-    --ring: 152 52% 24%;
+    --border: 226 30% 89%;               /* outline-variant */
+    --input: 226 30% 86%;
+    --ring: 210 85% 50%;
 
     --radius: 0.75rem;
 
-    --chip: 140 20% 95%;
-    --chip-foreground: 210 10% 40%;
-    --chip-active: 152 52% 24%;
+    --chip: 230 78% 97%;
+    --chip-foreground: 220 12% 36%;
+    --chip-active: 210 85% 50%;
     --chip-active-foreground: 0 0% 100%;
 
-    --summary-schedule: 152 52% 24%;
+    --summary-schedule: 210 85% 50%;
     --summary-taken: 142 60% 92%;
-    --summary-taken-foreground: 142 60% 30%;
-    --summary-missed: 0 80% 93%;
-    --summary-missed-foreground: 0 72% 51%;
+    --summary-taken-foreground: 142 64% 28%;
+    --summary-missed: 0 80% 94%;
+    --summary-missed-foreground: 0 72% 46%;
 
     --sidebar-background: 0 0% 98%;
     --sidebar-foreground: 240 5.3% 26.1%;
@@ -71,31 +106,36 @@
   }
 
   .dark {
-    --background: 152 25% 8%;
-    --foreground: 140 15% 92%;
+    --background: 222 30% 8%;
+    --foreground: 220 20% 93%;
 
-    --card: 152 20% 12%;
-    --card-foreground: 140 15% 92%;
+    --card: 222 26% 12%;
+    --card-foreground: 220 20% 93%;
 
-    --popover: 152 20% 12%;
-    --popover-foreground: 140 15% 92%;
+    --popover: 222 26% 12%;
+    --popover-foreground: 220 20% 93%;
 
-    --primary: 152 55% 55%;
-    --primary-foreground: 152 30% 10%;
+    --primary: 210 90% 62%;
+    --primary-foreground: 222 40% 10%;
+    --primary-fixed: 210 50% 22%;
+    --primary-fixed-foreground: 210 95% 80%;
 
-    --secondary: 152 18% 18%;
-    --secondary-foreground: 140 15% 92%;
+    --surface-low: 222 24% 14%;
+    --surface: 222 22% 17%;
 
-    --muted: 152 15% 16%;
-    --muted-foreground: 140 10% 65%;
+    --secondary: 222 22% 17%;
+    --secondary-foreground: 220 20% 93%;
 
-    --accent: 152 20% 18%;
-    --accent-foreground: 140 15% 92%;
+    --muted: 222 22% 16%;
+    --muted-foreground: 220 12% 68%;
 
-    --nav-bg: 152 22% 14%;
-    --nav-border: 152 18% 24%;
+    --accent: 222 22% 18%;
+    --accent-foreground: 220 20% 93%;
 
-    --destructive: 0 70% 55%;
+    --nav-bg: 222 26% 11%;
+    --nav-border: 222 18% 22%;
+
+    --destructive: 0 70% 58%;
     --destructive-foreground: 0 0% 100%;
 
     --success: 142 55% 50%;
@@ -104,35 +144,85 @@
     --warning: 38 85% 55%;
     --warning-foreground: 0 0% 10%;
 
-    --info: 217 70% 60%;
+    --info: 210 90% 62%;
     --info-foreground: 0 0% 100%;
 
-    --heart: 0 75% 60%;
+    --heart: 0 75% 62%;
 
-    --border: 152 15% 22%;
-    --input: 152 15% 22%;
-    --ring: 152 55% 55%;
+    --border: 222 18% 22%;
+    --input: 222 18% 24%;
+    --ring: 210 90% 62%;
 
-    --chip: 152 18% 18%;
-    --chip-foreground: 140 12% 75%;
-    --chip-active: 152 55% 55%;
-    --chip-active-foreground: 152 30% 10%;
+    --chip: 222 22% 17%;
+    --chip-foreground: 220 12% 76%;
+    --chip-active: 210 90% 62%;
+    --chip-active-foreground: 222 40% 10%;
 
-    --summary-schedule: 152 55% 45%;
-    --summary-taken: 142 40% 22%;
-    --summary-taken-foreground: 142 60% 80%;
-    --summary-missed: 0 40% 25%;
+    --summary-schedule: 210 90% 62%;
+    --summary-taken: 142 40% 20%;
+    --summary-taken-foreground: 142 60% 78%;
+    --summary-missed: 0 40% 24%;
     --summary-missed-foreground: 0 75% 80%;
 
-    --sidebar-background: 152 22% 10%;
-    --sidebar-foreground: 140 12% 85%;
-    --sidebar-primary: 152 55% 55%;
-    --sidebar-primary-foreground: 152 30% 10%;
-    --sidebar-accent: 152 18% 18%;
-    --sidebar-accent-foreground: 140 15% 92%;
-    --sidebar-border: 152 15% 22%;
-    --sidebar-ring: 152 55% 55%;
+    --sidebar-background: 222 26% 10%;
+    --sidebar-foreground: 220 15% 85%;
+    --sidebar-primary: 210 90% 62%;
+    --sidebar-primary-foreground: 222 40% 10%;
+    --sidebar-accent: 222 22% 17%;
+    --sidebar-accent-foreground: 220 20% 93%;
+    --sidebar-border: 222 18% 22%;
+    --sidebar-ring: 210 90% 62%;
   }
+
+  /* App colour the user picks in Settings (blue is the default above).
+     Each choice sets the primary colour and the tints derived from it. */
+  html[data-accent="navy"] {
+    --primary: 224 64% 33%; --primary-fixed: 224 70% 92%; --primary-fixed-foreground: 224 64% 30%;
+    --secondary-foreground: 224 64% 33%; --accent-foreground: 224 64% 33%;
+    --ring: 224 64% 33%; --chip-active: 224 64% 33%; --summary-schedule: 224 64% 33%; --info: 224 64% 33%;
+  }
+  html[data-accent="brown"] {
+    --primary: 25 45% 34%; --primary-fixed: 28 55% 91%; --primary-fixed-foreground: 25 50% 28%;
+    --secondary-foreground: 25 45% 32%; --accent-foreground: 25 45% 32%;
+    --ring: 25 45% 34%; --chip-active: 25 45% 34%; --summary-schedule: 25 45% 34%; --info: 25 45% 34%;
+  }
+  html[data-accent="sky"] {
+    --primary: 199 89% 40%; --primary-fixed: 199 90% 92%; --primary-fixed-foreground: 199 89% 30%;
+    --secondary-foreground: 199 89% 32%; --accent-foreground: 199 89% 32%;
+    --ring: 199 89% 40%; --chip-active: 199 89% 40%; --summary-schedule: 199 89% 40%; --info: 199 89% 40%;
+  }
+  html[data-accent="orange"] {
+    --primary: 24 90% 46%; --primary-fixed: 28 100% 92%; --primary-fixed-foreground: 22 85% 34%;
+    --secondary-foreground: 22 85% 36%; --accent-foreground: 22 85% 36%;
+    --ring: 24 90% 46%; --chip-active: 24 90% 46%; --summary-schedule: 24 90% 46%; --info: 24 90% 46%;
+  }
+  html.dark[data-accent="navy"] {
+    --primary: 224 75% 72%; --primary-foreground: 224 50% 12%; --primary-fixed: 224 40% 24%; --primary-fixed-foreground: 224 90% 85%;
+    --ring: 224 75% 72%; --chip-active: 224 75% 72%; --chip-active-foreground: 224 50% 12%; --summary-schedule: 224 75% 72%; --info: 224 75% 72%;
+    --secondary-foreground: 220 20% 93%; --accent-foreground: 220 20% 93%;
+  }
+  html.dark[data-accent="brown"] {
+    --primary: 28 50% 62%; --primary-foreground: 25 40% 10%; --primary-fixed: 25 30% 22%; --primary-fixed-foreground: 28 60% 82%;
+    --ring: 28 50% 62%; --chip-active: 28 50% 62%; --chip-active-foreground: 25 40% 10%; --summary-schedule: 28 50% 62%; --info: 28 50% 62%;
+    --secondary-foreground: 220 20% 93%; --accent-foreground: 220 20% 93%;
+  }
+  html.dark[data-accent="sky"] {
+    --primary: 199 85% 62%; --primary-foreground: 199 60% 10%; --primary-fixed: 199 50% 22%; --primary-fixed-foreground: 199 90% 82%;
+    --ring: 199 85% 62%; --chip-active: 199 85% 62%; --chip-active-foreground: 199 60% 10%; --summary-schedule: 199 85% 62%; --info: 199 85% 62%;
+    --secondary-foreground: 220 20% 93%; --accent-foreground: 220 20% 93%;
+  }
+  html.dark[data-accent="orange"] {
+    --primary: 26 92% 60%; --primary-foreground: 24 60% 10%; --primary-fixed: 24 45% 22%; --primary-fixed-foreground: 28 95% 82%;
+    --ring: 26 92% 60%; --chip-active: 26 92% 60%; --chip-active-foreground: 24 60% 10%; --summary-schedule: 26 92% 60%; --info: 26 92% 60%;
+    --secondary-foreground: 220 20% 93%; --accent-foreground: 220 20% 93%;
+  }
+
+  /* Text size the user picks in Settings. Everything sized in rem scales
+     with it. Large is the default, suited to older users. */
+  html { font-size: 17px; }
+  html[data-font-size="normal"] { font-size: 16px; }
+  html[data-font-size="large"] { font-size: 17px; }
+  html[data-font-size="xl"] { font-size: 19px; }
 }
 
 @layer base {
@@ -171,7 +261,7 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Lexend', 'Readex Pro', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
   }
 }
 
@@ -196,7 +286,7 @@
 
 /* RTL support */
 [dir="rtl"] {
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Arabic', 'Geeza Pro', 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Lexend', 'Readex Pro', -apple-system, BlinkMacSystemFont, 'SF Arabic', 'Geeza Pro', 'Segoe UI', Roboto, sans-serif;
 }
 
 /* iOS safe areas */
@@ -209,7 +299,7 @@
 
 /* Fixed header offset — content starts below the fixed page header */
 .pt-header {
-  padding-top: calc(env(safe-area-inset-top, 0px) + 60px);
+  padding-top: calc(env(safe-area-inset-top, 0px) + 4.25rem);
 }
 
 /* Branded (home) header offset — taller header with icon + name + tagline */

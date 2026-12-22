@@ -107,14 +107,13 @@ const MedicationsPage = () => {
     <div className="pb-28 pt-header overflow-x-hidden">
       <PageHeader
         title={t.medications}
-        showBack
         onAdd={() => navigate("/medications/add")}
         actions={medications.length > 0 ? (
           <button
             onClick={handleShareList}
             disabled={exporting}
             aria-label={isRTL ? "مشاركة أو طباعة قائمة الأدوية" : "Share or print medication list"}
-            className="h-9 shrink-0 rounded-xl bg-card border border-[hsl(var(--nav-border))] px-3 flex items-center justify-center gap-1.5 text-primary text-sm font-semibold disabled:opacity-60"
+            className="h-9 shrink-0 rounded-xl bg-surface-low border border-border px-3 flex items-center justify-center gap-1.5 text-primary text-sm font-semibold disabled:opacity-60"
           >
             {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
             {isRTL ? "مشاركة" : "Share"}
@@ -145,7 +144,7 @@ const MedicationsPage = () => {
             <div
               key={med.id}
               onClick={() => setDetailMed(med)}
-              className="bg-card rounded-3xl border-2 border-primary/30 p-4 shadow-sm cursor-pointer hover:border-primary/50 transition-colors"
+              className="bg-card rounded-2xl border-2 border-primary/30 p-4 shadow-sm cursor-pointer hover:border-primary/50 transition-colors"
             >
               <div className="flex items-start gap-3">
                 {med.imageUrl ? (

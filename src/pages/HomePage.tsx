@@ -1,13 +1,11 @@
-import { useState, useEffect, useRef, useMemo } from "react";
-import { useNavigate, type NavigateFunction } from "react-router-dom";
-import { Pill, Heart, CalendarDays, FlaskConical, Plus, Check, X, AlertTriangle, Clock, FileText, Bell, Sunrise, Sun, Moon, Droplet } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
+import { Pill, Heart, CalendarDays, FlaskConical, Check, AlertTriangle, FileText, Sunrise, Sun, Moon, Droplet } from "lucide-react";
 import { store } from "@/lib/store";
 import { generateTodayDoses, markDoseTaken, markDoseMissed, undoDose } from "@/lib/dose-tracker";
-import { format } from "date-fns";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { toast } from "sonner";
 import type { DoseRecord } from "@/types";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatTime12, formatDate } from "@/lib/time";
 import { currentEscalation, escalationMessage, escalationUrl, markEscalationHandled } from "@/lib/escalation";
 import { doseAmount } from "@/lib/medDisplay";
@@ -33,7 +31,6 @@ const HomePage = () => {
   const navigate = useNavigate();
   const { t, isRTL } = useLanguage();
   const [todayDoses, setTodayDoses] = useState<DoseRecord[]>([]);
-  const [dialogFilter, setDialogFilter] = useState<"scheduled" | "taken" | "missed" | null>(null);
   const [dismissedEscalation, setDismissedEscalation] = useState<string | null>(null);
 
 
@@ -56,10 +53,6 @@ const HomePage = () => {
     };
   }, []);
 
-  const today = format(new Date(), "yyyy-MM-dd");
-  const scheduled = todayDoses.length;
-  const taken = todayDoses.filter((d) => d.status === "taken").length;
-  const missed = todayDoses.filter((d) => d.status === "missed").length;
 
   const handleTaken = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -87,14 +80,6 @@ const HomePage = () => {
     }
   };
 
-  const handleUndo = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
-    await undoDose(id);
-    setTodayDoses(generateTodayDoses());
-    toast(isRTL ? "تم التراجع — الجرعة لم تؤخذ" : "Reverted — dose not taken");
-  };
-
   const handleMissed = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
@@ -106,13 +91,14 @@ const HomePage = () => {
   const escalation = useMemo(() => currentEscalation(), [todayDoses]);
   const emergencyContact = store.getSettings().emergencyContact;
 
+  // Quick services grid (2 per row), in the order of the design guide
   const quickLinks = [
-    { label: t.medications, icon: Pill, path: "/medications", color: "text-primary" },
-    { label: t.labTests, icon: FlaskConical, path: "/lab-tests", color: "text-primary" },
-    { label: t.bloodPressure, icon: Heart, path: "/blood-pressure", color: "text-heart" },
-    { label: isRTL ? "قياس السكر" : "Blood Sugar", icon: Droplet, path: "/blood-sugar", color: "text-warning" },
-    { label: t.appointments, icon: CalendarDays, path: "/appointments", color: "text-warning" },
-    { label: isRTL ? "التقارير الصحية" : "Health Reports", icon: FileText, path: "/reports", color: "text-primary" },
+    { label: t.medications, icon: Pill, path: "/medications", color: "text-primary", bg: "bg-primary/10" },
+    { label: t.labTests, icon: FlaskConical, path: "/lab-tests", color: "text-info", bg: "bg-info/10" },
+    { label: isRTL ? "قياس السكر" : "Blood Sugar", icon: Droplet, path: "/blood-sugar", color: "text-warning", bg: "bg-warning/10" },
+    { label: t.bloodPressure, icon: Heart, path: "/blood-pressure", color: "text-heart", bg: "bg-heart/10" },
+    { label: t.appointments, icon: CalendarDays, path: "/appointments", color: "text-success", bg: "bg-success/10" },
+    { label: isRTL ? "التقارير الصحية" : "Health Reports", icon: FileText, path: "/reports", color: "text-primary", bg: "bg-primary/10" },
   ];
 
   // Group doses by scheduled time
@@ -140,7 +126,6 @@ const HomePage = () => {
 
   const settings = store.getSettings();
   const displayName = settings.userName || (isRTL ? "صديقنا" : "friend");
-  const progressPct = scheduled > 0 ? Math.round((taken / scheduled) * 100) : 0;
 
   // Next pending dose for the hero card
   const nextDose = useMemo(() => {
@@ -155,21 +140,23 @@ const HomePage = () => {
 
   return (
     <div className="pb-28 px-4 pt-header overflow-x-hidden">
-      {/* Branded fixed header (icon + name on one line) */}
-      <div className="fixed top-0 left-0 right-0 z-40 bg-[hsl(var(--nav-bg))] safe-top border-b border-[hsl(var(--nav-border))]">
-        <div className="flex items-center gap-2.5 px-3 py-3">
+      {/* TopAppBar: app title with the Dawaa+ badge */}
+      <div className="fixed top-0 left-0 right-0 z-40 bg-card safe-top border-b border-border">
+        <div className="flex items-center gap-2.5 px-4 py-3 min-h-[3.75rem]">
           <img
             src="/app-icon.png"
             alt=""
-            className="w-9 h-9 rounded-xl object-cover shadow-sm border border-[hsl(var(--nav-border))]"
+            className="w-9 h-9 rounded-xl object-cover shadow-sm border border-border"
           />
-          <h1 className="text-xl font-bold text-foreground" dir="ltr">Dawaa+</h1>
-          <span className="text-xs text-muted-foreground">{isRTL ? "رفيقك الصحي" : "Your health companion"}</span>
+          <h1 className="text-xl font-bold text-foreground">{isRTL ? "أدويتي" : "My Medicines"}</h1>
+          <span dir="ltr" className="text-xs font-bold px-2.5 py-1 rounded-full bg-primary text-primary-foreground">
+            {isRTL ? "دواء+" : "Dawaa+"}
+          </span>
         </div>
       </div>
 
       {/* Personalized greeting */}
-      <div className="flex items-center justify-between gap-2 mb-5 mt-1">
+      <div className="flex items-center justify-between gap-2 mb-5 mt-2">
         <div className="min-w-0">
           <p className="text-2xl font-bold text-foreground truncate">
             {isRTL ? `أهلاً، ${displayName} 👋` : `Hello, ${displayName} 👋`}
@@ -213,7 +200,7 @@ const HomePage = () => {
 
       {/* Next dose hero */}
       {nextDose && (
-        <div className="mt-4 rounded-3xl border-2 border-primary/30 bg-card p-4 shadow-sm">
+        <div className="mb-6 rounded-2xl border border-primary/30 bg-card p-4 shadow-sm">
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-bold text-primary uppercase tracking-wide">
               {isRTL ? "الجرعة القادمة" : "Next dose"}
@@ -247,39 +234,20 @@ const HomePage = () => {
           <div className="grid grid-cols-2 gap-2 mt-4">
             <button
               onClick={(e) => handleTaken(nextDose.id, e)}
-              className="rounded-xl bg-primary text-primary-foreground py-2.5 font-semibold text-sm flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
+              className="rounded-xl bg-primary text-primary-foreground py-3 font-semibold text-base flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
             >
-              <Check className="w-4 h-4" />
+              <Check className="w-5 h-5" />
               {isRTL ? "تم أخذها" : "Mark taken"}
             </button>
             <button
               onClick={(e) => handleMissed(nextDose.id, e)}
-              className="rounded-xl border border-border bg-card py-2.5 font-semibold text-sm text-muted-foreground hover:border-summary-missed-foreground hover:text-summary-missed-foreground transition-colors"
+              className="rounded-xl border border-border bg-surface-low py-3 font-semibold text-base text-muted-foreground hover:border-summary-missed-foreground hover:text-summary-missed-foreground transition-colors"
             >
               {isRTL ? "تخطّي" : "Skip"}
             </button>
           </div>
         </div>
       )}
-
-      {/* Summary */}
-      <div className="mb-6 mt-6">
-        <h2 className="text-lg font-bold text-foreground mb-3">{t.todaySummary}</h2>
-        <div className="grid grid-cols-3 gap-3">
-          <button onClick={() => setDialogFilter("scheduled")} className="bg-secondary rounded-2xl p-4 text-center hover:opacity-90 transition-opacity">
-            <div className="text-3xl font-bold text-summary-schedule">{scheduled}</div>
-            <div className="text-sm text-muted-foreground mt-1">{t.schedule}</div>
-          </button>
-          <button onClick={() => setDialogFilter("taken")} className="bg-summary-taken rounded-2xl p-4 text-center hover:opacity-90 transition-opacity">
-            <div className="text-3xl font-bold text-summary-taken-foreground">{taken}</div>
-            <div className="text-sm text-muted-foreground mt-1">{t.taken}</div>
-          </button>
-          <button onClick={() => setDialogFilter("missed")} className="bg-summary-missed rounded-2xl p-4 text-center hover:opacity-90 transition-opacity">
-            <div className="text-3xl font-bold text-summary-missed-foreground">{missed}</div>
-            <div className="text-sm text-muted-foreground mt-1">{t.missed}</div>
-          </button>
-        </div>
-      </div>
 
       {/* Low Stock Alerts */}
       {(() => {
@@ -304,234 +272,25 @@ const HomePage = () => {
           </div>
         );
       })()}
+      <h2 className="text-lg font-bold text-foreground mb-3">{isRTL ? "الخدمات" : "Services"}</h2>
       <div className="grid grid-cols-2 gap-3 mb-6">
         {quickLinks.map((link) => (
           <button
             key={link.path}
             onClick={() => navigate(link.path)}
-            className="bg-card rounded-2xl p-5 flex flex-col items-center gap-2 border border-border hover:border-primary/30 transition-colors"
+            className="bg-card rounded-2xl p-4 min-h-[7.5rem] flex flex-col items-center justify-center gap-2.5 border border-border shadow-sm hover:border-primary/40 active:scale-[0.98] transition"
           >
-            <link.icon className={`w-7 h-7 ${link.color}`} />
-            <span className="text-sm font-semibold text-foreground">{link.label}</span>
+            <span className={`w-12 h-12 rounded-2xl ${link.bg} flex items-center justify-center`}>
+              <link.icon className={`w-6 h-6 ${link.color}`} />
+            </span>
+            <span className="text-base font-semibold text-foreground text-center leading-snug">{link.label}</span>
           </button>
         ))}
       </div>
 
 
-      <DosesDialog
-        open={dialogFilter !== null}
-        onOpenChange={(o) => !o && setDialogFilter(null)}
-        filter={dialogFilter}
-        doses={todayDoses}
-        isRTL={isRTL}
-        t={t}
-        onTaken={handleTaken}
-        onMissed={handleMissed}
-        onUndo={handleUndo}
-      />
-
-
-
-
-      <FloatingAddButton navigate={navigate} isRTL={isRTL} t={t} />
     </div>
-  );
-};
-
-const FloatingAddButton = ({ navigate, isRTL, t }: { navigate: NavigateFunction; isRTL: boolean; t: Record<string, string> }) => {
-  const [open, setOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
-
-  const items = [
-    { label: t.addMedication, icon: Pill, path: "/medications/add", color: "bg-primary" },
-    { label: t.bloodPressure, icon: Heart, path: "/blood-pressure", color: "bg-heart" },
-    { label: isRTL ? "قياس السكر" : "Blood Sugar", icon: Droplet, path: "/blood-sugar", color: "bg-warning" },
-    { label: t.appointments, icon: CalendarDays, path: "/appointments", color: "bg-warning" },
-    { label: t.labTests, icon: FlaskConical, path: "/lab-tests", color: "bg-primary" },
-  ];
-
-  return (
-    <div ref={menuRef} className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+90px)] ltr:right-4 rtl:left-4 z-40">
-      {open && (
-        <div className="absolute bottom-16 ltr:right-0 rtl:left-0 flex flex-col items-end gap-3 mb-2 animate-in fade-in slide-in-from-bottom-4 duration-200">
-          {items.map((item) => (
-            <button
-              key={item.path}
-              onClick={() => { setOpen(false); navigate(item.path); }}
-              className="flex items-center gap-3"
-            >
-              <span className="text-sm font-semibold text-foreground bg-card border border-border rounded-xl px-3 py-2 shadow-md whitespace-nowrap">
-                {item.label}
-              </span>
-              <span className={`w-11 h-11 rounded-full ${item.color} text-white flex items-center justify-center shadow-lg`}>
-                <item.icon className="w-5 h-5" />
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-      <button
-        onClick={() => setOpen(!open)}
-        className={`w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-lg flex items-center justify-center transition-transform duration-200 ${open ? "rotate-45" : ""}`}
-      >
-        <Plus className="w-7 h-7" />
-      </button>
-    </div>
-  );
-};
-
-const DosesDialog = ({
-  open,
-  onOpenChange,
-  filter,
-  doses,
-  isRTL,
-  t,
-  onTaken,
-  onMissed,
-  onUndo,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  filter: "scheduled" | "taken" | "missed" | null;
-  doses: DoseRecord[];
-  isRTL: boolean;
-  t: Record<string, string>;
-  onTaken: (id: string, e: React.MouseEvent) => void;
-  onMissed: (id: string, e: React.MouseEvent) => void;
-  onUndo: (id: string, e: React.MouseEvent) => void;
-}) => {
-  const filtered = useMemo(() => {
-    if (!filter) return [];
-    const list = filter === "scheduled" ? doses : doses.filter((d) => d.status === filter);
-    return [...list].sort((a, b) => a.scheduledTime.localeCompare(b.scheduledTime));
-  }, [filter, doses]);
-
-  const title =
-    filter === "scheduled"
-      ? t.schedule
-      : filter === "taken"
-      ? t.taken
-      : filter === "missed"
-      ? t.missed
-      : "";
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md" dir={isRTL ? "rtl" : "ltr"}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        {filtered.length === 0 ? (
-          <p className="text-center text-muted-foreground py-6 text-sm">
-            {isRTL ? "لا توجد جرعات" : "No doses"}
-          </p>
-        ) : (
-          <div className="space-y-3 max-h-[65vh] overflow-y-auto pr-1">
-            {filtered.map((dose) => {
-              const med = store.getMedications().find((m) => m.id === dose.medicationId);
-              const isPending = dose.status === "pending";
-              const isMissed = dose.status === "missed";
-              const borderClass = isPending
-                ? "border-2 border-primary/30"
-                : isMissed
-                ? "border border-summary-missed"
-                : "border border-summary-taken";
-              const headerLabel = isPending
-                ? isRTL ? "جرعة مجدولة" : "Scheduled dose"
-                : isMissed
-                ? isRTL ? "جرعة فائتة" : "Missed dose"
-                : isRTL ? "تم أخذها" : "Taken";
-              return (
-                <div key={dose.id} className={`rounded-3xl bg-card p-4 shadow-sm ${borderClass}`}>
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs font-bold text-primary uppercase tracking-wide">
-                      {headerLabel}
-                    </span>
-                    <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-primary/10 text-primary">
-                      {formatTime12(dose.scheduledTime, isRTL)}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {med?.imageUrl ? (
-                      <img src={med.imageUrl} alt="" className="w-14 h-14 rounded-2xl object-cover border border-border" />
-                    ) : (
-                      <div className="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center">
-                        <Pill className="w-7 h-7 text-primary" />
-                      </div>
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold text-foreground truncate">{dose.medicationName}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {med ? doseAmount(med, isRTL) : ""}
-                      </p>
-                    </div>
-                  </div>
-                  {isPending ? (
-                    <div className="grid grid-cols-2 gap-2 mt-4">
-                      <button
-                        onClick={(e) => onTaken(dose.id, e)}
-                        className="rounded-xl bg-primary text-primary-foreground py-2.5 font-semibold text-sm flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
-                      >
-                        <Check className="w-4 h-4" />
-                        {isRTL ? "تم أخذها" : "Mark taken"}
-                      </button>
-                      <button
-                        onClick={(e) => onMissed(dose.id, e)}
-                        className="rounded-xl border border-border bg-card py-2.5 font-semibold text-sm text-muted-foreground hover:border-summary-missed-foreground hover:text-summary-missed-foreground transition-colors"
-                      >
-                        {isRTL ? "تخطّي" : "Skip"}
-                      </button>
-                    </div>
-                  ) : isMissed ? (
-                    <div className="grid grid-cols-2 gap-2 mt-4">
-                      <button
-                        onClick={(e) => onTaken(dose.id, e)}
-                        className="rounded-xl bg-primary text-primary-foreground py-2.5 font-semibold text-sm flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
-                      >
-                        <Check className="w-4 h-4" />
-                        {isRTL ? "تم أخذها" : "Taken"}
-                      </button>
-                      <button
-                        onClick={(e) => onMissed(dose.id, e)}
-                        className="rounded-xl bg-summary-missed text-summary-missed-foreground py-2.5 font-semibold text-sm flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
-                      >
-                        <X className="w-4 h-4" />
-                        {isRTL ? "فائتة" : "Missed"}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2 mt-4">
-                      <div className="rounded-xl bg-primary text-primary-foreground py-2.5 font-semibold text-sm flex items-center justify-center gap-1.5">
-                        <Check className="w-4 h-4" />
-                        {isRTL ? "تم أخذها" : "Taken"}
-                      </div>
-                      <button
-                        onClick={(e) => onUndo(dose.id, e)}
-                        className="rounded-xl border border-border bg-card py-2.5 font-semibold text-sm text-muted-foreground hover:border-primary hover:text-primary transition-colors"
-                      >
-                        {isRTL ? "تراجع" : "Undo"}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
   );
 };
 
 export default HomePage;
-

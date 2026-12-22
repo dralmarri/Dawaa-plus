@@ -168,7 +168,7 @@ const AppointmentsPage = () => {
           {sorted.map((apt) => {
             const countdown = getCountdown(apt);
             return (
-              <div key={apt.id} className="bg-card rounded-3xl border-2 border-primary/30 p-4 shadow-sm">
+              <div key={apt.id} className="bg-card rounded-2xl border-2 border-primary/30 p-4 shadow-sm">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">

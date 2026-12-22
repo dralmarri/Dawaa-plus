@@ -133,7 +133,7 @@ const BloodSugarPage = () => {
       <PageHeader title={isRTL ? "قياس السكر" : "Blood Sugar"} showBack onAdd={openAdd} />
 
       {showForm && (
-        <div className="mx-4 mt-4 bg-card rounded-3xl border-2 border-primary/30 p-5 space-y-4 shadow-sm">
+        <div className="mx-4 mt-4 bg-card rounded-2xl border-2 border-primary/30 p-5 space-y-4 shadow-sm">
           <h2 className="font-bold text-foreground">{isRTL ? "قراءة جديدة" : "New Reading"}</h2>
 
           <div>
@@ -222,7 +222,7 @@ const BloodSugarPage = () => {
           {readings.map((r) => {
             const cls = classify(r.value, r.period);
             return (
-              <div key={r.id} className="bg-card rounded-3xl border-2 border-primary/20 p-4 shadow-sm">
+              <div key={r.id} className="bg-card rounded-2xl border-2 border-primary/20 p-4 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-baseline gap-2">
